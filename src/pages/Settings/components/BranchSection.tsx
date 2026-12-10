@@ -1,11 +1,11 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 import Switch from '../../../components/ui/Switch';
 
 interface BranchSectionProps {
     isDevMode: boolean;
     toggleBranch: () => void;
-    sectionVariants: any;
+    sectionVariants: Variants;
 }
 
 const BranchSection: React.FC<BranchSectionProps> = ({

@@ -1,11 +1,13 @@
 import MapForm from './components/MapForm';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import log from '../../utils/log';
 import { motion } from 'framer-motion';
 import { useNotifications } from '../../contexts/NotificationContext';
-import { FaFileAlt, FaCopy, FaEdit } from 'react-icons/fa';
+import { FaCopy, FaEdit } from 'react-icons/fa';
 
 import { useMapInfo } from '../../hooks';
+import { usePersistent } from '../../utils/persistentStore';
+import { chosenDiffSetting, mapIdSetting, useSubnameSetting } from '../../state/appState';
 
 const abbreviatedToDifficulty = (abbreviated: string): string => {
   switch (abbreviated) {
@@ -24,27 +26,36 @@ const abbreviatedToDifficulty = (abbreviated: string): string => {
   }
 };
 
+const difficultyToAbbreviated = (difficulty: string): string => {
+  switch (difficulty) {
+    case 'Easy':
+      return 'ES';
+    case 'Normal':
+      return 'NOR';
+    case 'Hard':
+      return 'HARD';
+    case 'Expert':
+      return 'EX';
+    case 'Expert+':
+      return 'EXP';
+    default:
+      return difficulty;
+  }
+};
+
 const Titles: React.FC = () => {
-  const [mapId, setMapId] = useState<string>('');
-  const [chosenDiff, setChosenDiff] = useState<string>('Easy');
+  const [mapId, setMapId] = usePersistent(mapIdSetting);
+  // Stored as an abbreviation (shared with the card/thumbnail pages), shown here as the full name
+  const [storedDiff, setStoredDiff] = usePersistent(chosenDiffSetting);
+  const chosenDiff = abbreviatedToDifficulty(storedDiff);
+  const setChosenDiff = (difficulty: string) => setStoredDiff(difficultyToAbbreviated(difficulty));
   const [player, setPlayer] = useState<string>('Mr_bjo');
   const { mapInfo, setMapInfo } = useMapInfo(); // Use the custom hook
   const [mapFormModal, setMapFormModal] = useState<boolean>(false);
-  const [useSubname, setUseSubname] = useState<boolean>(false);
+  const [useSubname, setUseSubname] = usePersistent(useSubnameSetting);
 
   const { createAlert } = useNotifications();
 
-  useEffect(() => {
-    const storedMapId = localStorage.getItem('mapId');
-    if (storedMapId) {
-      setMapId(storedMapId);
-    }
-    // mapInfo loading is handled by the hook now
-    const storedChosenDiff = localStorage.getItem('chosenDiff');
-    if (storedChosenDiff) {
-      setChosenDiff(abbreviatedToDifficulty(storedChosenDiff));
-    }
-  }, []);
 
   const fadeIn = {
     hidden: { opacity: 0, y: 20 },
@@ -78,13 +89,6 @@ const Titles: React.FC = () => {
         animate="visible"
       >
         <motion.div className='text-center mb-4' variants={fadeIn} custom={0}>
-          <div className="flex items-center justify-center gap-3 mb-1">
-            <FaFileAlt className="text-blue-500 text-xl" />
-            <h1 className='text-2xl font-bold'>Titles</h1>
-          </div>
-          <p className='text-sm mb-3 text-neutral-600 dark:text-neutral-400'>
-            Generate the title and description for SSRM videos!
-          </p>
           <motion.button
             className='group relative inline-flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold text-neutral-700 dark:text-neutral-200 bg-white/50 dark:bg-neutral-800/50 backdrop-blur-md border border-neutral-200/50 dark:border-neutral-700/50 rounded-xl shadow-sm hover:bg-white/80 dark:hover:bg-neutral-800 hover:shadow-md transition-all mx-auto'
             onClick={() => setMapFormModal(true)}

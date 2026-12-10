@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { FaCloudUploadAlt, FaTimes, FaFileVideo, FaFileImage } from 'react-icons/fa';
 import { nativeDialog } from '../../utils/tauri-api';
 import { listen } from '@tauri-apps/api/event';
+import log from '../../utils/log';
 
 interface NativeFileUploadProps {
     accepts: 'image' | 'video' | 'any';
@@ -19,6 +20,7 @@ const NativeFileUpload: React.FC<NativeFileUploadProps> = ({
     helperText = "Click to browse or drag & drop"
 }) => {
     const [isDragging, setIsDragging] = useState(false);
+    const [dropError, setDropError] = useState<string | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -30,7 +32,10 @@ const NativeFileUpload: React.FC<NativeFileUploadProps> = ({
             setIsDragging(false);
             if (containerRef.current) {
                 const rect = containerRef.current.getBoundingClientRect();
-                const { x, y } = event.payload.position;
+                // Tauri reports physical pixels; the DOM rect is in CSS pixels
+                const scale = window.devicePixelRatio || 1;
+                const x = event.payload.position.x / scale;
+                const y = event.payload.position.y / scale;
 
                 // Check if drop is within this component
                 if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
@@ -48,9 +53,11 @@ const NativeFileUpload: React.FC<NativeFileUploadProps> = ({
                         if (accepts === 'any' && (videoExts.includes(ext || '') || imageExts.includes(ext || ''))) isValid = true;
 
                         if (isValid) {
+                            setDropError(null);
                             onFileSelect(path);
                         } else {
-                            console.warn('Dropped file type not accepted');
+                            setDropError(`.${ext || '?'} files aren't supported here`);
+                            log.warn('Dropped file type not accepted');
                         }
                     }
                 }
@@ -66,22 +73,35 @@ const NativeFileUpload: React.FC<NativeFileUploadProps> = ({
 
     const handleClick = async () => {
         const path = await nativeDialog.selectFile(accepts);
-        if (path) onFileSelect(path);
+        if (path) {
+            setDropError(null);
+            onFileSelect(path);
+        }
     };
 
     const clearFile = (e: React.MouseEvent) => {
         e.stopPropagation();
+        setDropError(null);
         onFileSelect(null);
     };
 
     return (
         <div className="w-full">
-            {label && <label className="block mb-1 text-sm text-neutral-400">{label}</label>}
+            {label && <label className="block mb-1 text-sm text-neutral-500 dark:text-neutral-400">{label}</label>}
             <div
                 ref={containerRef}
                 onClick={handleClick}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return; // e.g. Enter on the remove button
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleClick();
+                    }
+                }}
                 className={`relative flex items-center justify-center w-full h-24 border-2 border-dashed rounded-lg cursor-pointer transition-all duration-200 ${isDragging ? 'border-orange-500 bg-orange-500/10 scale-[1.02]' :
-                        currentPath ? 'border-green-500 bg-green-500/5' : 'border-neutral-600 hover:border-orange-500 hover:bg-neutral-700/50'
+                        currentPath ? 'border-green-500 bg-green-500/5' : 'border-neutral-300 dark:border-neutral-600 hover:border-orange-500 hover:bg-neutral-100 dark:hover:bg-neutral-700/50'
                     }`}
             >
                 {currentPath ? (
@@ -104,6 +124,9 @@ const NativeFileUpload: React.FC<NativeFileUploadProps> = ({
                     </div>
                 )}
             </div>
+            {dropError && (
+                <p className="mt-1 text-xs text-red-500" role="alert">{dropError}</p>
+            )}
         </div>
     );
 };

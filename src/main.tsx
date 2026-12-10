@@ -1,5 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import './utils/tauri-api'; // Setup window.require polyfill for Electron compatibility
 import App from './App';
 import './App.css';
 

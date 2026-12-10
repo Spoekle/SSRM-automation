@@ -1,9 +1,9 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 import { FaGithub, FaDiscord } from 'react-icons/fa';
 
 interface CreditsSectionProps {
-    sectionVariants: any;
+    sectionVariants: Variants;
 }
 
 const CreditsSection: React.FC<CreditsSectionProps> = ({ sectionVariants }) => {

@@ -1,11 +1,14 @@
 import React, { FormEvent, useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
+import { useEscapeToClose } from '../../../../hooks/useEscapeToClose';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes, FaImage, FaCloudUploadAlt, FaList, FaCheck, FaSync, FaSpinner } from 'react-icons/fa';
 import log from '../../../../utils/log';
-import { ipcRenderer } from '../../../../utils/tauri-api';
+import { generatePlaylistThumbnail, generateVideoThumbnail, readImageAsBase64 } from '../../../../api/commands';
 import PlaylistThumbnailInfoSection from './PlaylistThumbnailInfoSection';
 import { NativeFileUpload } from '../../../../components/forms';
+import { getErrorMessage } from '../../../../utils/errorHandler';
+import { useFocusTrap } from '../../../../hooks/useFocusTrap';
 
 interface PlaylistThumbnailFormProps {
   setPlaylistThumbnailFormModal: (show: boolean) => void;
@@ -24,6 +27,7 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
   createAlert,
   progress: setProgress,
 }) => {
+  const focusTrapRef = useFocusTrap();
   const [customBackgroundPath, setCustomBackgroundPath] = useState<string | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
@@ -51,16 +55,16 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
       try {
         if (isVideo) {
           log.info(`Generating preview for video: ${customBackgroundPath}`);
-          const frameData = await ipcRenderer.invoke('generate-video-thumbnail', { videoPath: customBackgroundPath }) as string;
+          const frameData = await generateVideoThumbnail(customBackgroundPath);
           setPreviewSrc(frameData);
         } else {
           log.info(`Reading image for preview: ${customBackgroundPath}`);
-          const imageData = await ipcRenderer.invoke('read-image-as-base64', { imagePath: customBackgroundPath }) as string;
+          const imageData = await readImageAsBase64(customBackgroundPath);
           setPreviewSrc(imageData);
         }
       } catch (e) {
         log.error('Failed to generate preview', e);
-        createAlert('Failed to load preview', 'error');
+        createAlert(`Failed to load preview: ${getErrorMessage(e)}`, 'error');
         setPreviewSrc(null);
       } finally {
         setIsLoading(false);
@@ -79,11 +83,11 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
       setIsLoading(true);
       try {
         log.info(`Refreshing preview for video: ${customBackgroundPath}`);
-        const frameData = await ipcRenderer.invoke('generate-video-thumbnail', { videoPath: customBackgroundPath }) as string;
+        const frameData = await generateVideoThumbnail(customBackgroundPath);
         setPreviewSrc(frameData);
       } catch (e) {
         log.error('Failed to refresh video preview', e);
-        createAlert('Failed to refresh video preview', 'error');
+        createAlert(`Failed to refresh video preview: ${getErrorMessage(e)}`, 'error');
       } finally {
         setIsLoading(false);
       }
@@ -132,10 +136,10 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
       setProgress('Generating thumbnail...', 70, true);
       let image;
       try {
-        image = await ipcRenderer.invoke('generate-playlist-thumbnail', backgroundImage, month) as string;
+        image = await generatePlaylistThumbnail(backgroundImage, month);
       } catch (error) {
         log.error('Error generating playlist thumbnail:', error);
-        createAlert('Error generating thumbnail', 'error');
+        createAlert(`Error generating thumbnail: ${getErrorMessage(error)}`, 'error');
         setProgress("", 0, false);
         return;
       }
@@ -147,16 +151,18 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
 
     } catch (error) {
       log.error('Unhandled error in generateThumbnail:', error);
-      createAlert('An unexpected error occurred', 'error');
+      createAlert(`An unexpected error occurred: ${getErrorMessage(error)}`, 'error');
       setProgress("", 0, false);
     }
   };
+
+  useEscapeToClose(handleClose);
 
   return ReactDOM.createPortal(
     <AnimatePresence>
       {true && (
         <motion.div
-          className={`fixed top-17 left-0 right-0 bottom-13 z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
+          className={`fixed top-(--app-header-h) left-0 right-0 bottom-(--app-footer-h) z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
             } bg-neutral-900/30`}
           initial={{ opacity: 0 }}
           animate={{ opacity: isOverlayVisible ? 1 : 0 }}
@@ -169,6 +175,7 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
             animate={{ x: isPanelOpen ? "0%" : "-100%" }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <motion.div
@@ -198,6 +205,7 @@ const PlaylistThumbnailForm: React.FC<PlaylistThumbnailFormProps> = ({
 
             <div className="flex-1 overflow-auto custom-scrollbar p-6">
               <form onSubmit={generateThumbnail} className='space-y-6'>
+
                 {/* Background Image - File upload comes first */}
                 <div className='bg-neutral-50/50 dark:bg-neutral-800/30 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700/50 shadow-sm'>
                   <h2 className='text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-4 flex items-center gap-2'>

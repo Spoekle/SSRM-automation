@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { FaMusic, FaClock } from 'react-icons/fa';
 import { useConfirmationModal } from '../../../contexts/ConfirmationModalContext';
+import { clearLoadedMap } from '../../../state/appState';
 
 interface LoadedMapInfoProps {
     loadedMapInfo: string | null;
@@ -22,11 +23,7 @@ const LoadedMapInfo: React.FC<LoadedMapInfoProps> = ({ loadedMapInfo }) => {
             confirmText: "Reset",
             cancelText: "Cancel",
             onConfirm: () => {
-                localStorage.removeItem("mapId");
-                localStorage.removeItem("mapInfo");
-                localStorage.removeItem("starRatings");
-                localStorage.removeItem("oldStarRatings");
-                window.location.reload();
+                clearLoadedMap();
             }
         });
     };

@@ -1,12 +1,12 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 import { FaDesktop, FaSun, FaMoon } from 'react-icons/fa';
 import { ThemeMode } from '../../../contexts/ThemeContext';
 
 interface ThemeSectionProps {
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
-  sectionVariants?: any;
+  sectionVariants?: Variants;
 }
 
 const THEME_OPTIONS: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [

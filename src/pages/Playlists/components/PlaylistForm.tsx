@@ -1,8 +1,10 @@
 import React, { ChangeEvent, useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
-import { FaTimes, FaCloudUploadAlt, FaList, FaCheck } from 'react-icons/fa';
+import { useEscapeToClose } from '../../../hooks/useEscapeToClose';
+import { FaTimes, FaCloudUploadAlt, FaList } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import log from '../../../utils/log';
+import { useFocusTrap } from '../../../hooks/useFocusTrap';
 
 interface PlaylistFormProps {
   setPlaylistFormModal: (show: boolean) => void;
@@ -27,6 +29,7 @@ const PlaylistForm: React.FC<PlaylistFormProps> = ({
   progress: setProgress,
   onProcessComplete,
 }) => {
+  const focusTrapRef = useFocusTrap();
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isOverlayVisible, setIsOverlayVisible] = useState(false);
 
@@ -72,7 +75,7 @@ const PlaylistForm: React.FC<PlaylistFormProps> = ({
 
       // Call the callback to pass data to parent and close modal
       onProcessComplete(uniqueHashes, output);
-    } catch (error: any) {
+    } catch (error) {
       log.error("Error processing uploaded JSON:", error);
       if (createAlert) createAlert(
         "Failed to process the uploaded JSON file. Please ensure it is correctly formatted.",
@@ -82,11 +85,13 @@ const PlaylistForm: React.FC<PlaylistFormProps> = ({
     }
   };
 
+  useEscapeToClose(handleClose);
+
   return ReactDOM.createPortal(
     <AnimatePresence>
       {true && (
         <motion.div
-          className={`fixed top-17 left-0 right-0 bottom-13 z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
+          className={`fixed top-(--app-header-h) left-0 right-0 bottom-(--app-footer-h) z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
             } bg-neutral-900/30`}
           initial={{ opacity: 0 }}
           animate={{ opacity: isOverlayVisible ? 1 : 0 }}
@@ -99,6 +104,7 @@ const PlaylistForm: React.FC<PlaylistFormProps> = ({
             animate={{ x: isPanelOpen ? "0%" : "-100%" }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <motion.div

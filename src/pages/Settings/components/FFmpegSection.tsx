@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 
 interface FFmpegSectionProps {
     ffmpegInstalled: boolean | null;
@@ -7,7 +7,7 @@ interface FFmpegSectionProps {
     installStatus: string;
     installProgressPercent: number | null;
     handleFfmpegAction: (type: 'install' | 'reinstall') => void;
-    sectionVariants: any;
+    sectionVariants: Variants;
 }
 
 const FFmpegSection: React.FC<FFmpegSectionProps> = ({
@@ -30,13 +30,17 @@ const FFmpegSection: React.FC<FFmpegSectionProps> = ({
                 FFmpeg Settings
             </h3>
             <div className="space-y-3">
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    Optional. FFmpeg is only needed to use a video file as a thumbnail background.
+                    Everything else works without it.
+                </p>
                 <p className="text-sm">
                     Status:{' '}
                     {ffmpegInstalled === null
                         ? 'Checking...'
                         : ffmpegInstalled
                             ? 'Installed'
-                            : 'Not Installed'}
+                            : 'Not installed (video backgrounds unavailable)'}
                 </p>
 
                 {ffmpegLoading && (
