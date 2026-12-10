@@ -1,11 +1,19 @@
-import { invoke } from '@tauri-apps/api/core';
+/**
+ * Self-update via tauri-plugin-updater (signed bundles).
+ *
+ * The GitHub releases list decides which release the user's channel points at (latest stable,
+ * or newest overall on the dev channel). That release's latest.json is then checked and installed
+ * by the Rust `check_update` / `install_update` commands, which verify the signature first.
+ */
+
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 
-import { compareVersions } from '../helpers/versionHelpers';
+import log from '../utils/log';
+import { devBranchSetting } from '../state/appState';
 
-const GITHUB_RELEASES_URL =
-    'https://api.github.com/repos/Spoekle/SSRM-automation/releases';
-
+const GITHUB_RELEASES_URL = 'https://api.github.com/repos/Spoekle/SSRM-automation/releases';
+const RELEASE_DOWNLOAD_BASE = 'https://github.com/Spoekle/SSRM-automation/releases/download';
 
 export interface UpdateProgress {
     event: 'Started' | 'Progress' | 'Finished';
@@ -18,7 +26,6 @@ export interface ReleaseInfo {
     version: string;
     notes: string | null;
     date: string | null;
-    downloadUrl: string;
     isBetaVersion: boolean;
 }
 
@@ -31,178 +38,145 @@ export interface UpdateCheckResult {
     isBetaVersion?: boolean;
 }
 
-interface GitHubAsset {
-    name: string;
-    browser_download_url: string;
-}
-
 interface GitHubRelease {
     tag_name: string;
-    body: string | null;
-    published_at: string | null;
     prerelease: boolean;
-    assets: GitHubAsset[];
+    draft: boolean;
 }
 
-function isDevBranch(): boolean {
-    return localStorage.getItem('useDevelopmentBranch') === 'true';
+/** Shape returned by the Rust `check_update` command */
+interface RustUpdateInfo {
+    version: string;
+    currentVersion: string;
+    notes: string | null;
+    date: string | null;
 }
 
-function isBetaVersion(version: string): boolean {
-    const lower = version.toLowerCase();
-    return lower.includes('-alpha') || lower.includes('-beta') || lower.includes('-rc');
+type RustDownloadEvent =
+    | { event: 'Started'; data: { contentLength: number | null } }
+    | { event: 'Progress'; data: { chunkLength: number } }
+    | { event: 'Finished' };
+
+function isDevChannel(): boolean {
+    return devBranchSetting.get();
 }
 
-async function getCurrentVersion(): Promise<string> {
-    try {
-        return await getVersion();
-    } catch {
-        return '0.0.0';
-    }
+/** "3.1.0-4" (bundle format) and "3.1.0-beta.4" (tag format) are both prereleases */
+function isPrerelease(version: string): boolean {
+    return version.replace(/^v/, '').includes('-');
 }
 
-function normalizeVersion(version: string): string {
+/** Show versions the way tags are written: "3.1.0-4" → "3.1.0-beta.4" */
+function toDisplayVersion(version: string): string {
     const clean = version.replace(/^v/, '');
     const match = clean.match(/^(\d+\.\d+\.\d+)-(\d+)$/);
-    if (match) {
-        return `${match[1]}-beta.${match[2]}`;
-    }
-    return clean;
-}
-
-function getAssetMatcher(): (name: string) => boolean {
-    const ua = navigator.userAgent.toLowerCase();
-    if (ua.includes('win')) {
-        return (name: string) => name.endsWith('_x64-setup.exe') && !name.endsWith('.sig');
-    } else if (ua.includes('mac') || ua.includes('darwin')) {
-        return (name: string) => name.endsWith('_universal.dmg') && !name.endsWith('.sig');
-    } else if (ua.includes('linux')) {
-        return (name: string) => name.endsWith('_amd64.AppImage') && !name.endsWith('.sig');
-    }
-    console.warn('[UpdateService] Unknown platform, falling back to exe');
-    return (name: string) => name.endsWith('.exe') && !name.endsWith('.sig');
+    return match ? `${match[1]}-beta.${match[2]}` : clean;
 }
 
 async function fetchTargetRelease(useDevChannel: boolean): Promise<GitHubRelease | null> {
     const response = await fetch(GITHUB_RELEASES_URL, {
         headers: { Accept: 'application/vnd.github.v3+json' },
     });
-
     if (!response.ok) {
         throw new Error(`GitHub API error: ${response.status} ${response.statusText}`);
     }
 
-    const releases: GitHubRelease[] = await response.json();
-
+    // GitHub lists releases newest first
+    const releases = (await response.json() as GitHubRelease[]).filter((r) => !r.draft);
     if (useDevChannel) {
         return releases[0] ?? null;
     }
-
-    return releases.find((r) => !isBetaVersion(r.tag_name)) ?? null;
+    return releases.find((r) => !r.prerelease && !isPrerelease(r.tag_name)) ?? null;
 }
+
+let pendingRelease: ReleaseInfo | null = null;
 
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
-    try {
-        const useDevChannel = isDevBranch();
-        const currentVersion = await getCurrentVersion();
-        console.log(
-            `[UpdateService] Current version: ${currentVersion}, Dev channel: ${useDevChannel}`
-        );
+    const useDevChannel = isDevChannel();
+    const currentVersion = await getVersion().catch(() => '0.0.0');
 
-        const release = await fetchTargetRelease(useDevChannel);
-
-        if (!release) {
-            console.log('[UpdateService] No suitable release found');
-            return { available: false };
-        }
-
-        const releaseVersion = release.tag_name.replace(/^v/, '');
-        const updateIsBeta = isBetaVersion(releaseVersion);
-
-        const normalizedRelease = normalizeVersion(releaseVersion);
-        const normalizedCurrent = normalizeVersion(currentVersion);
-
-        console.log(
-            `[UpdateService] Found release: ${releaseVersion} (beta: ${updateIsBeta}), comparing ${normalizedCurrent} vs ${normalizedRelease}`
-        );
-
-        if (compareVersions(normalizedRelease, normalizedCurrent) <= 0) {
-            console.log(
-                `[UpdateService] Release ${normalizedRelease} is not newer than current ${normalizedCurrent}`
-            );
-            return { available: false };
-        }
-
-        const matcher = getAssetMatcher();
-        const asset = release.assets.find((a) => matcher(a.name));
-
-        if (!asset) {
-            console.warn(
-                `[UpdateService] No matching asset found for this platform in release ${releaseVersion}`
-            );
-            return { available: false };
-        }
-
-        const releaseInfo: ReleaseInfo = {
-            version: releaseVersion,
-            notes: release.body,
-            date: release.published_at,
-            downloadUrl: asset.browser_download_url,
-            isBetaVersion: updateIsBeta,
-        };
-
-        return {
-            available: true,
-            version: releaseVersion,
-            notes: release.body ?? undefined,
-            date: release.published_at ?? undefined,
-            release: releaseInfo,
-            isBetaVersion: updateIsBeta,
-        };
-    } catch (error) {
-        console.error('[UpdateService] Error checking for updates:', error);
-        throw error;
+    const release = await fetchTargetRelease(useDevChannel);
+    if (!release) {
+        log.info('[UpdateService] No release found for this channel');
+        return { available: false };
     }
+
+    // Moving from a beta build to the stable channel is a downgrade, which the updater
+    // only accepts when explicitly allowed
+    const allowDowngrade = !useDevChannel && isPrerelease(currentVersion);
+    const endpoint = `${RELEASE_DOWNLOAD_BASE}/${release.tag_name}/latest.json`;
+
+    log.info(
+        `[UpdateService] Current ${currentVersion}, channel ${useDevChannel ? 'dev' : 'stable'}, checking ${endpoint}`
+    );
+
+    const info = await invoke<RustUpdateInfo | null>('check_update', { endpoint, allowDowngrade });
+    if (!info) {
+        pendingRelease = null;
+        return { available: false };
+    }
+
+    const version = toDisplayVersion(info.version);
+    const isBetaVersion = isPrerelease(info.version);
+    pendingRelease = { version, notes: info.notes, date: info.date, isBetaVersion };
+
+    return {
+        available: true,
+        version,
+        notes: info.notes ?? undefined,
+        date: info.date ?? undefined,
+        release: pendingRelease,
+        isBetaVersion,
+    };
 }
 
+/**
+ * Install the update found by the last checkForUpdate(). The app restarts when done
+ * (on Windows the installer closes it), so this normally never resolves.
+ */
 export async function downloadAndInstallUpdate(
-    release: ReleaseInfo,
+    _release: ReleaseInfo,
     onProgress?: (progress: UpdateProgress) => void
 ): Promise<void> {
-    try {
-        onProgress?.({ event: 'Started' });
-        console.log(
-            `[UpdateService] Downloading update from: ${release.downloadUrl}`
-        );
-
-        onProgress?.({
-            event: 'Progress',
-            downloaded: 0,
-            contentLength: 100,
-            chunkLength: 50,
-        });
-
-        await invoke('download_and_run_update', {
-            downloadUrl: release.downloadUrl,
-        });
-
-        onProgress?.({ event: 'Finished', downloaded: 100, contentLength: 100 });
-        console.log('[UpdateService] Update downloaded and installer launched');
-    } catch (error) {
-        console.error('[UpdateService] Error installing update:', error);
-        throw error;
+    if (!pendingRelease) {
+        throw new Error('No update pending; check for updates first');
     }
+
+    let downloaded = 0;
+    let contentLength: number | undefined;
+    const channel = new Channel<RustDownloadEvent>();
+    channel.onmessage = (message) => {
+        switch (message.event) {
+            case 'Started':
+                contentLength = message.data.contentLength ?? undefined;
+                onProgress?.({ event: 'Started', contentLength, downloaded: 0 });
+                break;
+            case 'Progress':
+                downloaded += message.data.chunkLength;
+                onProgress?.({
+                    event: 'Progress',
+                    contentLength,
+                    downloaded,
+                    chunkLength: message.data.chunkLength,
+                });
+                break;
+            case 'Finished':
+                onProgress?.({ event: 'Finished', contentLength, downloaded });
+                break;
+        }
+    };
+
+    log.info(`[UpdateService] Installing ${pendingRelease.version}`);
+    await invoke('install_update', { onEvent: channel });
 }
 
 export async function checkAndInstallUpdate(
     onProgress?: (progress: UpdateProgress) => void
 ): Promise<boolean> {
     const result = await checkForUpdate();
-
     if (result.available && result.release) {
         await downloadAndInstallUpdate(result.release, onProgress);
         return true;
     }
-
     return false;
 }

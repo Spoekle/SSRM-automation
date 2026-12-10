@@ -24,13 +24,27 @@
         "hiddenTitle": true,
         "center": true,
         "visible": true,
-        "transparent": true,
+        "transparent": false,
         "shadow": true,
         "fullscreen": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self' ipc: http://ipc.localhost",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https://*.beatsaver.com https://beatsaver.com https://cdn.scoresaber.com",
+        "media-src": "'self' data: blob: https://*.beatsaver.com",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost https://api.beatsaver.com https://scoresaber.com https://api.github.com",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "frame-ancestors": "'none'"
+      },
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {
@@ -43,9 +57,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": [
-      "fonts/**/*"
-    ],
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",
@@ -53,7 +64,15 @@
         "sidebarImage": null,
         "installMode": "currentUser"
       }
-    }
+    },
+    "createUpdaterArtifacts": true
   },
-  "plugins": {}
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ2Njk4MjIzRThBNEI0NzYKUldSMnRLVG9JNEpwUnRzcUNlSklXY01GTGRGa0tGZ1JEcEp6RzRRRGVTWVRzWHlLMjhISURzQ0sK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }
