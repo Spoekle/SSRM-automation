@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 import { FaDownload } from 'react-icons/fa';
 
 interface UpdateSectionProps {
@@ -13,8 +13,7 @@ interface UpdateSectionProps {
     shouldUpdateToStable: boolean;
     updateApplication: () => void;
     getLatestVersion?: () => void;
-    setLatestStableVersion: (version: string | null) => void;
-    sectionVariants: any;
+    sectionVariants: Variants;
     sectionRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -29,7 +28,6 @@ const UpdateSection: React.FC<UpdateSectionProps> = ({
     shouldUpdateToStable,
     updateApplication,
     getLatestVersion,
-    setLatestStableVersion,
     sectionVariants,
     sectionRef,
 }) => {
@@ -93,18 +91,14 @@ const UpdateSection: React.FC<UpdateSectionProps> = ({
                     <div className="flex flex-col space-y-2">
                         {isUpdating ? (
                             <div className="text-center">
-                                <motion.div
-                                    className="inline-block w-6 h-6 border-2 border-t-blue-500 border-r-transparent border-b-transparent border-l-transparent rounded-full"
-                                    animate={{ rotate: 360 }}
-                                    transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                                />
+                                <div className="inline-block w-6 h-6 border-2 border-t-blue-500 border-r-transparent border-b-transparent border-l-transparent rounded-full animate-spin" />
                                 <p className="text-xs mt-1">{updateProgress}</p>
                             </div>
                         ) : (
                             <>
                                 <motion.button
                                     onClick={updateApplication}
-                                    className="px-3 py-1.5 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded-lg flex items-center justify-center space-x-1"
+                                    className="px-3 py-1.5 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded-lg flex items-center justify-center space-x-1 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
                                     whileHover={{ scale: 1.05 }}
                                     whileTap={{ scale: 0.95 }}
                                     disabled={
@@ -124,11 +118,6 @@ const UpdateSection: React.FC<UpdateSectionProps> = ({
                                 <motion.button
                                     onClick={async () => {
                                         getLatestVersion && (await getLatestVersion());
-                                        // Refresh the stable version after checking
-                                        setLatestStableVersion(
-                                            localStorage.getItem('latestStableVersion')
-                                        );
-                                        localStorage.removeItem('skipUpdateCheck');
                                         window.location.reload();
                                     }}
                                     className="px-3 py-1.5 bg-neutral-300 hover:bg-neutral-400 dark:bg-neutral-600 dark:hover:bg-neutral-500 text-sm rounded-lg"

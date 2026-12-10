@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaTasks, FaStop, FaCheck, FaTimes, FaExclamationTriangle, FaBan, FaTrash, FaSpinner } from 'react-icons/fa';
+import { FaTasks, FaStop, FaCheck, FaExclamationTriangle, FaBan, FaTrash, FaSpinner } from 'react-icons/fa';
 import { useTasks } from '../../contexts/TaskContext';
 import type { TaskStatus } from '../../contexts/TaskContext';
 
@@ -47,12 +47,9 @@ const TaskDropdown: React.FC = () => {
         title="Tasks"
       >
         {activeCount > 0 ? (
-          <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}
-          >
+          <div className="animate-spin [animation-duration:2s]">
             <FaSpinner className="text-blue-500" size={16} />
-          </motion.div>
+          </div>
         ) : (
           <FaTasks className="text-neutral-500 dark:text-neutral-400" size={16} />
         )}
@@ -126,7 +123,7 @@ const TaskDropdown: React.FC = () => {
                             transition={{ duration: 0.2 }}
                           />
                         </div>
-                        <span className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 min-w-[28px] text-right">
+                        <span className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 min-w-7 text-right">
                           {task.progress}%
                         </span>
                       </div>

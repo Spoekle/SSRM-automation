@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { FaFileAlt, FaLayerGroup, FaArrowRight, FaList, FaScroll, FaExchangeAlt, FaImages, FaStar, FaYoutube } from 'react-icons/fa';
+import { FaFileAlt, FaLayerGroup, FaList, FaScroll, FaExchangeAlt, FaImages, FaStar, FaYoutube } from 'react-icons/fa';
 
 const fadeIn = {
   hidden: { opacity: 0, y: 20 },
@@ -109,10 +109,6 @@ function Home() {
               <Link to={item.path} key={item.name}>
                 <motion.div
                   className="relative p-4 glass-panel overflow-hidden group cursor-pointer h-full"
-                  whileHover={{
-                    y: -4,
-                    transition: { duration: 0.2 }
-                  }}
                   whileTap={{ scale: 0.98 }}
                 >
                   <div className={`absolute inset-0 rounded-xl ${item.bgColor} opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10`} style={{ padding: '1px' }}>

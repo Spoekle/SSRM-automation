@@ -1,17 +1,21 @@
 import React, { FormEvent, useState, useEffect } from 'react';
+import type { MapInfo } from '../../../../types';
 import ReactDOM from 'react-dom';
+import { useEscapeToClose } from '../../../../hooks/useEscapeToClose';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes, FaImage, FaCloudUploadAlt, FaMapMarkedAlt, FaCheck, FaSpinner } from 'react-icons/fa';
 import log from '../../../../utils/log';
-import { ipcRenderer } from '../../../../utils/tauri-api';
+import { generateBatchThumbnail, readImageAsBase64 } from '../../../../api/commands';
 import BatchInfoSection from './BatchInfoSection';
 import { NativeFileUpload } from '../../../../components/forms';
+import { getErrorMessage } from '../../../../utils/errorHandler';
+import { useFocusTrap } from '../../../../hooks/useFocusTrap';
 
 interface ThumbnailFormProps {
   mapId: string;
   setMapId: (id: string) => void;
   setThumbnailFormModal: (show: string) => void;
-  setMapInfo: (info: any) => void;
+  setMapInfo: (info: MapInfo | null) => void;
   setImageSrc: (src: string) => void;
   starRatings: StarRatings;
   setStarRatings: (ratings: StarRatings) => void;
@@ -44,6 +48,7 @@ const BatchThumbnailForm: React.FC<ThumbnailFormProps> = ({
   progress: setProgress,
   cancelGenerationRef,
 }) => {
+  const focusTrapRef = useFocusTrap();
   const [customBackgroundPath, setCustomBackgroundPath] = useState<string | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -68,11 +73,11 @@ const BatchThumbnailForm: React.FC<ThumbnailFormProps> = ({
       setIsLoading(true);
       try {
         log.info(`Reading image for preview: ${customBackgroundPath}`);
-        const imageData = await ipcRenderer.invoke('read-image-as-base64', { imagePath: customBackgroundPath }) as string;
+        const imageData = await readImageAsBase64(customBackgroundPath);
         setPreviewSrc(imageData);
       } catch (e) {
         log.error('Failed to read image for preview', e);
-        createAlert('Failed to load image preview', 'error');
+        createAlert(`Failed to load image preview: ${getErrorMessage(e)}`, 'error');
         setPreviewSrc(null);
       } finally {
         setIsLoading(false);
@@ -114,10 +119,10 @@ const BatchThumbnailForm: React.FC<ThumbnailFormProps> = ({
 
       let image;
       try {
-        image = await ipcRenderer.invoke('generate-batch-thumbnail', customBackgroundPath, month) as string;
+        image = await generateBatchThumbnail(customBackgroundPath, month);
       } catch (error) {
         log.error('Error generating thumbnail:', error);
-        createAlert('Error generating thumbnail', 'error');
+        createAlert(`Error generating thumbnail: ${getErrorMessage(error)}`, 'error');
         setProgress("", 0, false);
         return;
       }
@@ -129,16 +134,18 @@ const BatchThumbnailForm: React.FC<ThumbnailFormProps> = ({
 
     } catch (error) {
       log.error('Unhandled error in getMapInfo:', error);
-      createAlert('An unexpected error occurred', 'error');
+      createAlert(`An unexpected error occurred: ${getErrorMessage(error)}`, 'error');
       setProgress("", 0, false);
     }
   };
+
+  useEscapeToClose(handleClose);
 
   return ReactDOM.createPortal(
     <AnimatePresence>
       {true && (
         <motion.div
-          className={`fixed top-17 left-0 right-0 bottom-13 z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
+          className={`fixed top-(--app-header-h) left-0 right-0 bottom-(--app-footer-h) z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
             } bg-neutral-900/30`}
           initial={{ opacity: 0 }}
           animate={{ opacity: isOverlayVisible ? 1 : 0 }}
@@ -151,6 +158,7 @@ const BatchThumbnailForm: React.FC<ThumbnailFormProps> = ({
             animate={{ x: isPanelOpen ? "0%" : "-100%" }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <motion.div
@@ -180,6 +188,7 @@ const BatchThumbnailForm: React.FC<ThumbnailFormProps> = ({
 
             <div className="flex-1 overflow-auto custom-scrollbar p-6 space-y-6">
               <form onSubmit={getMapInfo} className='space-y-6'>
+
                 {/* Background Image - File upload comes first */}
                 <div className='bg-neutral-50/50 dark:bg-neutral-800/30 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700/50 shadow-sm'>
                   <h2 className='text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-4 flex items-center gap-2'>

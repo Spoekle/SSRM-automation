@@ -14,29 +14,24 @@ import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import GlobalLoadedMap from './components/GlobalLoadedMap';
 import './App.css';
+import log from './utils/log';
+import { devBranchSetting, latestStableVersionSetting } from './state/appState';
 import { ConfirmationModalProvider } from './contexts/ConfirmationModalContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { TaskProvider } from './contexts/TaskContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { MotionConfig } from 'framer-motion';
 
-// Simple logger replacement for electron-log
-const log = {
-  info: (...args: unknown[]) => console.log('[INFO]', ...args),
-  error: (...args: unknown[]) => console.error('[ERROR]', ...args),
-  warn: (...args: unknown[]) => console.warn('[WARN]', ...args),
-};
 
 export default function App() {
   const [appVersion, setAppVersion] = useState('');
   const [latestVersion, setLatestVersion] = useState('');
   const [isLoading, setIsLoading] = useState(true);
-  const [isDevBranch, setIsDevBranch] = useState(() => {
-    return localStorage.getItem('useDevelopmentBranch') === 'true';
-  });
+  const isDevBranch = devBranchSetting.get(); // switching branch reloads the app
 
   const getLatestVersion = async () => {
     try {
-      const devBranch = localStorage.getItem('useDevelopmentBranch') === 'true';
+      const devBranch = devBranchSetting.get();
       setIsLoading(true);
       log.info(
         `Fetching latest version from GitHub for ${devBranch ? 'development' : 'stable'} branch...`
@@ -54,9 +49,6 @@ export default function App() {
       }
       const data = await res.json();
 
-      // Store which branch we last used
-      localStorage.setItem('lastUsedBranch', devBranch ? 'dev' : 'stable');
-
       // Find the latest stable release
       const stableRelease = data.find(
         (release: { prerelease: boolean }) => !release.prerelease
@@ -64,7 +56,7 @@ export default function App() {
       const latestStableVersion = stableRelease
         ? stableRelease.tag_name.replace(/^v/, '')
         : '';
-      localStorage.setItem('latestStableVersion', latestStableVersion);
+      latestStableVersionSetting.set(latestStableVersion);
 
       let versionToUse;
 
@@ -101,28 +93,12 @@ export default function App() {
       setAppVersion(msiMatch ? `${msiMatch[1]}-beta.${msiMatch[2]}` : v);
     }).catch(() => setAppVersion('0.0.0'));
 
-    const checkDevBranch = localStorage.getItem('useDevelopmentBranch') === 'true';
-
-    if (checkDevBranch !== isDevBranch) {
-      setIsDevBranch(checkDevBranch);
-    }
+    // Switching branch in Settings reloads the window, so reading the flag once on mount is enough
     getLatestVersion();
-
-    const branchChangeHandler = () => {
-      const newDevBranchSetting = localStorage.getItem('useDevelopmentBranch') === 'true';
-      if (newDevBranchSetting !== isDevBranch) {
-        setIsDevBranch(newDevBranchSetting);
-        getLatestVersion();
-      }
-    };
-
-    window.addEventListener('storage', branchChangeHandler);
-    return () => {
-      window.removeEventListener('storage', branchChangeHandler);
-    };
-  }, [isDevBranch]);
+  }, []);
 
   return (
+    <MotionConfig reducedMotion="user">
     <Router>
       <ThemeProvider>
         <NotificationProvider>
@@ -159,6 +135,7 @@ export default function App() {
         </NotificationProvider>
       </ThemeProvider>
     </Router>
+    </MotionConfig>
   );
 }
 

@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* Overwritten at runtime by useCssVarHeight in Navbar/Footer */
+:root {
+  --app-header-h: 68px;
+  --app-footer-h: 52px;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ===== DESIGN SYSTEM ===== */

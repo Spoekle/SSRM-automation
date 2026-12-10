@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
+import { useEscapeToClose } from '../../../../hooks/useEscapeToClose';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes } from 'react-icons/fa';
+import { useFocusTrap } from '../../../../hooks/useFocusTrap';
 
 interface ThumbnailPreviewProps {
   setThumbnailPreviewModal: (show: boolean) => void;
@@ -9,6 +11,7 @@ interface ThumbnailPreviewProps {
 }
 
 const ThumbnailPreview: React.FC<ThumbnailPreviewProps> = ({ setThumbnailPreviewModal, imageSrc }) => {
+  const focusTrapRef = useFocusTrap();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isOverlayVisible, setIsOverlayVisible] = useState(false);
 
@@ -24,6 +27,8 @@ const ThumbnailPreview: React.FC<ThumbnailPreviewProps> = ({ setThumbnailPreview
       setThumbnailPreviewModal(false);
     }, 300);
   };
+
+  useEscapeToClose(handleClose);
 
   return ReactDOM.createPortal(
     <AnimatePresence>
@@ -44,6 +49,7 @@ const ThumbnailPreview: React.FC<ThumbnailPreviewProps> = ({ setThumbnailPreview
             animate={{ opacity: isModalOpen ? 1 : 0, scale: isModalOpen ? 1 : 0.8 }}
             exit={{ opacity: 0, scale: 0.8 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <motion.button

@@ -1,11 +1,16 @@
-import React, { useState, useEffect, forwardRef, useImperativeHandle, ChangeEvent } from 'react';
+import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
 import { motion } from 'framer-motion';
 import { FaTimes } from 'react-icons/fa';
 import log from '../../utils/log';
 import { useConfirmationModal } from '../../contexts/ConfirmationModalContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useNotifications } from '../../contexts/NotificationContext';
+import { useEscapeToClose } from '../../hooks/useEscapeToClose';
+import { useMapInfo } from '../../hooks/useMapInfo';
+import { usePersistent } from '../../utils/persistentStore';
+import { devBranchSetting, latestStableVersionSetting } from '../../state/appState';
 import { determineBestUpdateVersion } from '../../helpers/versionHelpers';
-import { ipcRenderer } from '../../utils/tauri-api';
+import { checkFfmpeg as checkFfmpegInstalled, installFfmpeg, onFfmpegInstallProgress } from '../../api/commands';
 import { checkForUpdate, downloadAndInstallUpdate, UpdateProgress } from '../../services/updateService';
 
 // Section components
@@ -41,9 +46,7 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
     const { theme, setTheme } = useTheme();
 
     // Branch state
-    const [isDevMode, setIsDevMode] = useState(() => {
-      return localStorage.getItem("useDevelopmentBranch") === "true";
-    });
+    const [isDevMode, setIsDevMode] = usePersistent(devBranchSetting);
 
     // FFmpeg state
     const [ffmpegInstalled, setFfmpegInstalled] = useState<boolean | null>(null);
@@ -52,30 +55,18 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
     const [installProgressPercent, setInstallProgressPercent] = useState<number | null>(null);
 
     // Data management state
-    const [loadedMapInfo, setLoadedMapInfo] = useState<string | null>(null);
-    const [storedCardConfigName, setStoredCardConfigName] = useState<string | null>(() => {
-      try {
-        const storedConfig = localStorage.getItem("cardConfig");
-        if (storedConfig) {
-          const parsed = JSON.parse(storedConfig);
-          return parsed.configName || null;
-        }
-      } catch (error) {
-        log.error("Error parsing cardConfig:", error);
-      }
-      return null;
-    });
+    const { mapInfo } = useMapInfo();
+    const loadedMapInfo = mapInfo ? JSON.stringify(mapInfo) : null;
 
     // Update state
     const [isUpdating, setIsUpdating] = useState(false);
     const [updateProgress, setUpdateProgress] = useState("");
-    const [latestStableVersion, setLatestStableVersion] = useState<string | null>(
-      localStorage.getItem("latestStableVersion")
-    );
+    const [latestStableVersion] = usePersistent(latestStableVersionSetting);
     const [shouldUpdateToStable, setShouldUpdateToStable] = useState<boolean>(false);
 
     const updateSectionRef = React.useRef<HTMLDivElement>(null);
     const { showConfirmation } = useConfirmationModal();
+    const { createAlert } = useNotifications();
 
     // Animation variants
     const sectionVariants = {
@@ -117,18 +108,10 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
     }, [showUpdateTab]);
 
     useEffect(() => {
-      localStorage.setItem("useDevelopmentBranch", isDevMode ? "true" : "false");
-    }, [isDevMode]);
-
-    useEffect(() => {
       checkFfmpeg();
-      ipcRenderer.on("ffmpeg-install-progress", updateInstallStatus as (...args: unknown[]) => void);
-      const storedMap = localStorage.getItem("mapInfo");
-      if (storedMap) {
-        setLoadedMapInfo(storedMap);
-      }
+      const unlisten = onFfmpegInstallProgress(updateInstallStatus);
       return () => {
-        ipcRenderer.removeListener("ffmpeg-install-progress", updateInstallStatus as (...args: unknown[]) => void);
+        unlisten.then((fn) => fn()).catch(() => undefined);
       };
     }, []);
 
@@ -157,36 +140,17 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
             setUpdateProgress("Launching installer...");
           }
         });
-
-        localStorage.removeItem("skipUpdateCheck");
         // App will restart automatically after install
       } catch (error) {
         log.error("Error updating application:", error);
         setIsUpdating(false);
-        alert("Failed to update the application.");
+        setUpdateProgress("");
+        const reason = error instanceof Error ? error.message : String(error);
+        createAlert(`Failed to update the application: ${reason}`, "error");
       }
     };
 
-    const handleCardConfigUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const cardConfig = JSON.parse(text);
-        if (!cardConfig.width || !cardConfig.height || !cardConfig.background || !cardConfig.components) {
-          throw new Error("Invalid card configuration format.");
-        }
-        cardConfig.configName = file.name;
-        localStorage.setItem("cardConfig", JSON.stringify(cardConfig));
-        setStoredCardConfigName(file.name);
-        window.alert("Card configuration saved successfully!");
-      } catch (error) {
-        log.error("Error uploading card configuration:", error);
-        window.alert("Failed to upload card configuration. Please check the file format.");
-      }
-    };
-
-    const updateInstallStatus = (_event: any, progressMessage: string) => {
+    const updateInstallStatus = (progressMessage: string) => {
       setInstallStatus(progressMessage);
       const match = progressMessage.match(/(\d+)%/);
       setInstallProgressPercent(match ? parseInt(match[1], 10) : null);
@@ -194,7 +158,7 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
 
     const checkFfmpeg = async () => {
       try {
-        const installed = await ipcRenderer.invoke("check-ffmpeg") as boolean;
+        const installed = await checkFfmpegInstalled();
         setFfmpegInstalled(installed);
       } catch (error) {
         log.error("Error checking ffmpeg:", error);
@@ -207,9 +171,11 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
       setInstallStatus("");
       setInstallProgressPercent(null);
       try {
-        await ipcRenderer.invoke(type === "install" ? "install-ffmpeg" : "reinstall-ffmpeg");
+        await installFfmpeg(type === "reinstall");
+        createAlert("FFmpeg installed successfully", "success");
       } catch (err) {
         log.error(`Error ${type}ing ffmpeg:`, err);
+        createAlert(`FFmpeg ${type} failed: ${err instanceof Error ? err.message : String(err)}`, "error");
       } finally {
         setFfmpegLoading(false);
         checkFfmpeg();
@@ -249,9 +215,6 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
 
     const applyBranchChange = (newBranchSetting: boolean) => {
       setIsDevMode(newBranchSetting);
-      localStorage.setItem("useDevelopmentBranch", newBranchSetting ? "true" : "false");
-      localStorage.removeItem("skipUpdateCheck");
-      localStorage.setItem("forceVersionCheck", "true");
     };
 
     const resetLocalStorage = () => {
@@ -273,12 +236,14 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
       setTimeout(() => onClose(), 300);
     };
 
+    useEscapeToClose(handleClose);
+
     useImperativeHandle(ref, () => ({ close: handleClose }));
 
     return (
       <>
         <motion.div
-          className={`fixed top-17 left-0 right-0 bottom-13 z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
+          className={`fixed top-(--app-header-h) left-0 right-0 bottom-(--app-footer-h) z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
             } bg-neutral-900/30`}
           initial={{ opacity: 0 }}
           animate={{ opacity: isOverlayVisible ? 1 : 0 }}
@@ -326,8 +291,6 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
 
                 <DataManagementSection
                   loadedMapInfo={loadedMapInfo}
-                  storedCardConfigName={storedCardConfigName}
-                  handleCardConfigUpload={handleCardConfigUpload}
                   resetLocalStorage={resetLocalStorage}
                   sectionVariants={sectionVariants}
                 />
@@ -353,7 +316,6 @@ const Settings = forwardRef<SettingsHandles, SettingsProps>(
                   shouldUpdateToStable={shouldUpdateToStable}
                   updateApplication={updateApplication}
                   getLatestVersion={getLatestVersion}
-                  setLatestStableVersion={setLatestStableVersion}
                   sectionVariants={sectionVariants}
                 />
 

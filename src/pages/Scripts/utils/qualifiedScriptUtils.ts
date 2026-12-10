@@ -106,27 +106,34 @@ export const parseScoreSaberQualifiedLeaderboards = (leaderboards: any[]): Parse
 export const fetchAllScoreSaberQualifiedMaps = async (
   onProgress?: (page: number, totalPages: number) => void
 ): Promise<ParsedQualifiedData[]> => {
-  const allLeaderboards: any[] = [];
-  let page = 1;
-  let totalPages = 1;
+  // Page 1 tells us how many pages exist; fetch the rest a few at a time in parallel.
+  if (onProgress) onProgress(1, 1);
+  const first = await fetchQualifiedLeaderboards(1);
+  if (!first || !Array.isArray(first.leaderboards) || first.leaderboards.length === 0) {
+    return [];
+  }
 
-  while (page <= totalPages) {
-    if (onProgress) onProgress(page, totalPages);
-    const data = await fetchQualifiedLeaderboards(page);
+  const allLeaderboards: any[] = [...first.leaderboards];
+  const totalPages =
+    first.metadata && first.metadata.total && first.metadata.itemsPerPage
+      ? Math.ceil(first.metadata.total / first.metadata.itemsPerPage)
+      : 1;
 
-    if (!data || !Array.isArray(data.leaderboards) || data.leaderboards.length === 0) {
-      break;
+  const CONCURRENCY = 4;
+  let completed = 1;
+  for (let start = 2; start <= totalPages; start += CONCURRENCY) {
+    const pages = Array.from(
+      { length: Math.min(CONCURRENCY, totalPages - start + 1) },
+      (_, i) => start + i
+    );
+    const results = await Promise.all(pages.map((page) => fetchQualifiedLeaderboards(page)));
+    for (const data of results) {
+      if (data && Array.isArray(data.leaderboards)) {
+        allLeaderboards.push(...data.leaderboards);
+      }
     }
-
-    allLeaderboards.push(...data.leaderboards);
-
-    if (data.metadata && data.metadata.total && data.metadata.itemsPerPage) {
-      totalPages = Math.ceil(data.metadata.total / data.metadata.itemsPerPage);
-    } else {
-      break;
-    }
-
-    page++;
+    completed += pages.length;
+    if (onProgress) onProgress(completed, totalPages);
   }
 
   const parsed = parseScoreSaberQualifiedLeaderboards(allLeaderboards);

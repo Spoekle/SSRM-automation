@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
+import { usePersistent } from '../../utils/persistentStore';
+import { mapIdSetting, chosenDiffSetting } from '../../state/appState';
 import { FaDownload, FaImage, FaSearch, FaImages } from 'react-icons/fa';
 import BatchThumbnailForm from './components/batch/BatchThumbnailForm';
 import ThumbnailPreview from './components/batch/ThumbnailPreview';
@@ -10,11 +12,11 @@ import { nativeDialog } from '../../utils/tauri-api';
 import { useMapInfo, useStarRatings } from '../../hooks';
 
 const BatchThumbnail: React.FC = () => {
-    const [mapId, setMapId] = useState<string>('');
+    const [mapId, setMapId] = usePersistent(mapIdSetting);
     const { mapInfo, setMapInfo } = useMapInfo();
     const { starRatings, setStarRatings } = useStarRatings();
 
-    const [chosenDiff, setChosenDiff] = useState('ES');
+    const [chosenDiff, setChosenDiff] = usePersistent(chosenDiffSetting);
     const [imageSrc, setImageSrc] = useState<string | null>(null);
     const [thumbnailFormModal, setThumbnailFormModal] = useState<boolean>(false);
     const [thumbnailPreviewModal, setThumbnailPreviewModal] = useState<boolean>(false);
@@ -23,16 +25,6 @@ const BatchThumbnail: React.FC = () => {
     const { addTask, updateTask, completeTask, cancelTask } = useTasks();
     const taskIdRef = useRef<string | null>(null);
 
-    useEffect(() => {
-        const storedMapId = localStorage.getItem('mapId');
-        if (storedMapId) {
-            setMapId(storedMapId);
-        }
-        const storedChosenDiff = localStorage.getItem('chosenDiff');
-        if (storedChosenDiff) {
-            setChosenDiff(storedChosenDiff);
-        }
-    }, []);
 
     const fadeIn = {
         hidden: { opacity: 0, y: 20 },
@@ -89,13 +81,6 @@ const BatchThumbnail: React.FC = () => {
                 animate="visible"
             >
                 <motion.div className='text-center mb-4' variants={fadeIn} custom={0}>
-                    <div className="flex items-center justify-center gap-3 mb-1">
-                        <FaImages className="text-yellow-500 text-xl" />
-                        <h1 className='text-2xl font-bold'>Batch Thumbnail Generator</h1>
-                    </div>
-                    <p className='text-sm mb-3 text-neutral-600 dark:text-neutral-400'>
-                        Generate thumbnails for the Ranked Batch videos!
-                    </p>
                     <motion.button
                         className='group relative inline-flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold text-neutral-700 dark:text-neutral-200 bg-white/50 dark:bg-neutral-800/50 backdrop-blur-md border border-neutral-200/50 dark:border-neutral-700/50 rounded-xl shadow-sm hover:bg-white/80 dark:hover:bg-neutral-800 hover:shadow-md transition-all'
                         onClick={() => setThumbnailFormModal(true)}
@@ -156,7 +141,7 @@ const BatchThumbnail: React.FC = () => {
                                 <motion.img
                                     src={imageSrc}
                                     alt='Thumbnail Preview'
-                                    className='max-h-[160px] w-auto rounded'
+                                    className='max-h-40 w-auto rounded'
                                     onClick={() => setThumbnailPreviewModal(true)}
                                     whileHover={{ cursor: 'pointer' }}
                                 />

@@ -1,19 +1,15 @@
-import React, { ChangeEvent } from 'react';
-import { motion } from 'framer-motion';
+import React from 'react';
+import { motion, type Variants } from 'framer-motion';
 import LoadedMapInfo from './LoadedMapInfo';
 
 interface DataManagementSectionProps {
     loadedMapInfo: string | null;
-    storedCardConfigName: string | null;
-    handleCardConfigUpload: (event: ChangeEvent<HTMLInputElement>) => void;
     resetLocalStorage: () => void;
-    sectionVariants: any;
+    sectionVariants: Variants;
 }
 
 const DataManagementSection: React.FC<DataManagementSectionProps> = ({
     loadedMapInfo,
-    storedCardConfigName,
-    handleCardConfigUpload,
     resetLocalStorage,
     sectionVariants,
 }) => {
@@ -39,34 +35,6 @@ const DataManagementSection: React.FC<DataManagementSectionProps> = ({
                         No map loaded
                     </p>
                 )}
-            </div>
-
-            {/* Card Configuration */}
-            <div className="mb-4">
-                <h4 className="text-base font-medium mb-2">Card Configuration:</h4>
-                <div className="flex items-center">
-                    {storedCardConfigName ? (
-                        <p className="text-sm text-neutral-600 dark:text-neutral-400 flex-grow">
-                            Loaded:{' '}
-                            <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                                {storedCardConfigName}
-                            </span>
-                        </p>
-                    ) : (
-                        <p className="text-sm text-neutral-500 dark:text-neutral-400 flex-grow">
-                            No card configuration loaded
-                        </p>
-                    )}
-                    <label className="px-3 py-1.5 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded-lg cursor-pointer">
-                        Upload Config
-                        <input
-                            type="file"
-                            accept=".json"
-                            className="hidden"
-                            onChange={handleCardConfigUpload}
-                        />
-                    </label>
-                </div>
             </div>
 
             {/* Reset Options */}

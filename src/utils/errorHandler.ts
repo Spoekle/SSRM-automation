@@ -17,6 +17,17 @@ export class AppError extends Error {
 }
 
 /**
+ * Extract a user-readable message from anything thrown.
+ * Tauri command errors arrive as plain strings, so those are passed through as-is.
+ */
+export function getErrorMessage(error: unknown, fallback = 'An unexpected error occurred'): string {
+  if (error instanceof AppError) return error.userMessage || error.message;
+  if (error instanceof Error) return error.message || fallback;
+  if (typeof error === 'string' && error.trim()) return error;
+  return fallback;
+}
+
+/**
  * Handle errors consistently across the application
  */
 export function handleError(
@@ -26,17 +37,7 @@ export function handleError(
 ): void {
   log.error(`[${context}]`, error);
 
-  let userMessage = 'An unexpected error occurred';
-
-  if (error instanceof AppError) {
-    userMessage = error.userMessage || error.message;
-  } else if (error instanceof Error) {
-    userMessage = error.message;
-  } else if (typeof error === 'string') {
-    userMessage = error;
-  }
-
-  createAlert?.(userMessage, 'error');
+  createAlert?.(getErrorMessage(error), 'error');
 }
 
 /**

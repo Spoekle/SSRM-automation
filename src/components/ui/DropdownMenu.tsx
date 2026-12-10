@@ -16,81 +16,67 @@ interface DropdownMenuProps {
     activeColor?: string;
 }
 
-const DropdownMenu: React.FC<DropdownMenuProps> = ({
-    label,
-    icon,
-    items,
-    activeColor = 'blue',
-}) => {
+// Full class names so Tailwind can see them at build time
+const colorMap: Record<string, { bg: string; shadow: string; hover: string }> = {
+    blue: { bg: 'bg-blue-500', shadow: 'shadow-blue-500/25', hover: 'hover:text-blue-500' },
+    purple: { bg: 'bg-purple-500', shadow: 'shadow-purple-500/25', hover: 'hover:text-purple-500' },
+    yellow: { bg: 'bg-yellow-500', shadow: 'shadow-yellow-500/25', hover: 'hover:text-yellow-500' },
+    amber: { bg: 'bg-amber-500', shadow: 'shadow-amber-500/25', hover: 'hover:text-amber-500' },
+};
+
+const DropdownMenu: React.FC<DropdownMenuProps> = ({ label, icon, items, activeColor = 'blue' }) => {
     const [isOpen, setIsOpen] = useState(false);
     const location = useLocation();
-    const dropdownRef = useRef<HTMLDivElement>(null);
     const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    // Check if any child route is active
     const isChildActive = items.some((item) => location.pathname === item.path);
-
-    // Color mapping for active states
-    const colorMap: Record<string, { bg: string; text: string; shadow: string; hover: string }> = {
-        blue: { bg: 'bg-blue-500', text: 'text-blue-500', shadow: 'shadow-blue-500/25', hover: 'hover:text-blue-500' },
-        purple: { bg: 'bg-purple-500', text: 'text-purple-500', shadow: 'shadow-purple-500/25', hover: 'hover:text-purple-500' },
-        yellow: { bg: 'bg-yellow-500', text: 'text-yellow-500', shadow: 'shadow-yellow-500/25', hover: 'hover:text-yellow-500' },
-        amber: { bg: 'bg-amber-500', text: 'text-amber-500', shadow: 'shadow-amber-500/25', hover: 'hover:text-amber-500' },
-    };
-
     const colors = colorMap[activeColor] || colorMap.blue;
 
-    // Handle mouse events with delay for smoother UX
-    const handleMouseEnter = () => {
-        if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-            timeoutRef.current = null;
-        }
+    const cancelClose = () => {
+        if (timeoutRef.current) clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+    };
+    const open = () => {
+        cancelClose();
         setIsOpen(true);
     };
-
-    const handleMouseLeave = () => {
-        timeoutRef.current = setTimeout(() => {
-            setIsOpen(false);
-        }, 150);
+    const closeSoon = () => {
+        cancelClose();
+        timeoutRef.current = setTimeout(() => setIsOpen(false), 150);
     };
 
-    // Cleanup timeout on unmount
-    useEffect(() => {
-        return () => {
-            if (timeoutRef.current) {
-                clearTimeout(timeoutRef.current);
-            }
-        };
-    }, []);
+    useEffect(() => cancelClose, []);
 
     return (
         <div
-            ref={dropdownRef}
             className="relative"
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
+            onMouseEnter={open}
+            onMouseLeave={closeSoon}
+            onFocus={open}
+            onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeSoon();
+            }}
+            onKeyDown={(e) => {
+                if (e.key === 'Escape') setIsOpen(false);
+            }}
         >
-            {/* Trigger Button */}
-            <motion.button
-                className={`p-2 px-4 rounded-full flex items-center gap-1.5 transition-all duration-200 ${isChildActive
+            <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={isOpen}
+                onClick={() => setIsOpen((v) => !v)}
+                title={label}
+                className={`p-2 px-4 max-[960px]:px-3 rounded-full flex items-center gap-1.5 transition-colors duration-200 ${isChildActive
                     ? `${colors.bg} text-white shadow-lg ${colors.shadow}`
-                    : `text-neutral-600 dark:text-neutral-400 ${colors.hover} dark:${colors.hover} hover:bg-white/50 dark:hover:bg-neutral-700/50`
+                    : `text-neutral-600 dark:text-neutral-400 ${colors.hover} hover:bg-white/50 dark:hover:bg-neutral-700/50`
                     }`}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
             >
                 {icon}
-                <span className="font-medium">{label}</span>
-                <motion.span
-                    animate={{ rotate: isOpen ? 180 : 0 }}
-                    transition={{ duration: 0.2 }}
-                >
-                    <FaChevronDown size={10} />
-                </motion.span>
-            </motion.button>
+                {/* Icon-only below 960px so the navbar fits an 800px window; still read out by screen readers */}
+                <span className="font-medium max-[960px]:sr-only">{label}</span>
+                <FaChevronDown size={10} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+            </button>
 
-            {/* Dropdown Menu */}
             <AnimatePresence>
                 {isOpen && (
                     <motion.div
@@ -98,26 +84,25 @@ const DropdownMenu: React.FC<DropdownMenuProps> = ({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -5 }}
                         transition={{ duration: 0.15, ease: 'easeOut' }}
-                        className="absolute top-full left-1/2 -translate-x-1/2 pt-2 min-w-[130px] z-[100]"
+                        className="absolute top-full left-1/2 -translate-x-1/2 pt-2 min-w-32.5 z-100"
                     >
-                        <div className="bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md rounded-xl shadow-xl border border-neutral-200/50 dark:border-neutral-700/50">
+                        <div role="menu" className="bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md rounded-xl shadow-xl border border-neutral-200/50 dark:border-neutral-700/50 overflow-hidden">
                             {items.map((item) => {
                                 const isActive = location.pathname === item.path;
                                 return (
                                     <Link
                                         key={item.path}
                                         to={item.path}
+                                        role="menuitem"
+                                        aria-current={isActive ? 'page' : undefined}
                                         onClick={() => setIsOpen(false)}
+                                        className={`flex items-center justify-center gap-2 px-4 py-2.5 text-sm transition-colors duration-150 ${isActive
+                                            ? `${colors.bg} text-white`
+                                            : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700/50'
+                                            }`}
                                     >
-                                        <div
-                                            className={`flex items-center justify-center gap-2 px-4 py-2.5 text-sm transition-all duration-150 first:rounded-t-xl last:rounded-b-xl ${isActive
-                                                ? `${colors.bg} text-white`
-                                                : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700/50'
-                                                }`}
-                                        >
-                                            <span className="text-base">{item.icon}</span>
-                                            <span className="font-medium">{item.label}</span>
-                                        </div>
+                                        <span className="text-base">{item.icon}</span>
+                                        <span className="font-medium">{item.label}</span>
                                     </Link>
                                 );
                             })}
@@ -130,4 +115,3 @@ const DropdownMenu: React.FC<DropdownMenuProps> = ({
 };
 
 export default DropdownMenu;
-

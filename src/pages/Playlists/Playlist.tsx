@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FaList, FaCloudUploadAlt, FaCopy } from 'react-icons/fa';
+import { FaCloudUploadAlt, FaCopy } from 'react-icons/fa';
 import log from '../../utils/log';
 import PlaylistForm from './components/PlaylistForm';
 import { motion } from 'framer-motion';
@@ -73,13 +73,6 @@ const Playlist: React.FC = () => {
                 animate="visible"
             >
                 <motion.div className='text-center mb-4' variants={fadeIn} custom={0}>
-                    <div className="flex items-center justify-center gap-3 mb-1">
-                        <FaList className="text-amber-500 text-xl" />
-                        <h1 className='text-2xl font-bold'>Playlist Processor</h1>
-                    </div>
-                    <p className='text-sm mb-3 text-neutral-600 dark:text-neutral-400'>
-                        Extract unique song hashes from JSON files!
-                    </p>
                     <motion.button
                         className='group relative inline-flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold text-neutral-700 dark:text-neutral-200 bg-white/50 dark:bg-neutral-800/50 backdrop-blur-md border border-neutral-200/50 dark:border-neutral-700/50 rounded-xl shadow-sm hover:bg-white/80 dark:hover:bg-neutral-800 hover:shadow-md transition-all'
                         onClick={() => setPlaylistFormModal(true)}

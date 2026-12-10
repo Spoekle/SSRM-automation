@@ -10,8 +10,9 @@ pub async fn generate_batch_thumbnail(background_url: &str, month: &str) -> Resu
     // Fetch image bytes asynchronously
     let bytes = fetch_image_bytes(background_url).await?;
 
-    // Do all rendering synchronously
-    render_batch_thumbnail(&bytes, month)
+    // Render on the blocking pool so the async runtime stays responsive
+    let month = month.to_string();
+    run_blocking(move || render_batch_thumbnail(&bytes, &month)).await
 }
 
 /// Synchronous rendering for batch thumbnail

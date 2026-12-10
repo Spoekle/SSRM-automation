@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { FaMusic, FaClock } from 'react-icons/fa';
 import { useConfirmationModal } from '../../../contexts/ConfirmationModalContext';
+import { clearLoadedMap } from '../../../state/appState';
 
 interface LoadedMapInfoProps {
     loadedMapInfo: string | null;
@@ -22,11 +23,7 @@ const LoadedMapInfo: React.FC<LoadedMapInfoProps> = ({ loadedMapInfo }) => {
             confirmText: "Reset",
             cancelText: "Cancel",
             onConfirm: () => {
-                localStorage.removeItem("mapId");
-                localStorage.removeItem("mapInfo");
-                localStorage.removeItem("starRatings");
-                localStorage.removeItem("oldStarRatings");
-                window.location.reload();
+                clearLoadedMap();
             }
         });
     };
@@ -60,7 +57,7 @@ const LoadedMapInfo: React.FC<LoadedMapInfoProps> = ({ loadedMapInfo }) => {
                         className="w-12 h-12 object-cover rounded-lg"
                     />
                 )}
-                <div className="flex-grow overflow-hidden">
+                <div className="grow overflow-hidden">
                     <h3 className="font-bold text-sm text-neutral-800 dark:text-neutral-200 truncate">
                         {songName} {songSubName}
                     </h3>

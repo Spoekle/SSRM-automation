@@ -1,9 +1,9 @@
 import React from 'react';
-import { motion } from 'framer-motion';
-import { ipcRenderer } from '../../../utils/tauri-api';
+import { motion, type Variants } from 'framer-motion';
+import { openDevtools } from '../../../api/commands';
 
 interface DeveloperToolsSectionProps {
-    sectionVariants: any;
+    sectionVariants: Variants;
 }
 
 const DeveloperToolsSection: React.FC<DeveloperToolsSectionProps> = ({
@@ -28,7 +28,7 @@ const DeveloperToolsSection: React.FC<DeveloperToolsSectionProps> = ({
                     className="px-3 py-1.5 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded-lg"
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => ipcRenderer.send('open-devtools')}
+                    onClick={() => openDevtools().catch(() => undefined)}
                 >
                     Open DevTools
                 </motion.button>

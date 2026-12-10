@@ -18,7 +18,7 @@ const getNotifIcon = (type: AlertType) => {
   }
 };
 
-const formatTime = (date: any) => {
+const formatTime = (date: Date | string | number) => {
   try {
     const d = date instanceof Date ? date : new Date(date);
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

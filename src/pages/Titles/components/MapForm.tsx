@@ -1,27 +1,15 @@
 import React, { FormEvent, useState, useEffect } from 'react';
+import type { MapInfo } from '../../../types';
 import ReactDOM from 'react-dom';
+import { useEscapeToClose } from '../../../hooks/useEscapeToClose';
 import log from '../../../utils/log';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes, FaMapMarkedAlt, FaGamepad, FaCheck, FaSync, FaDownload } from 'react-icons/fa';
-import { notifyMapInfoUpdated } from '../../../utils/mapEvents';
 import Switch from '../../../components/ui/Switch';
+import { getErrorMessage } from '../../../utils/errorHandler';
+import { fetchMapData } from '../../../api/beatsaver';
+import { useFocusTrap } from '../../../hooks/useFocusTrap';
 
-const difficultyToAbbreviated = (difficulty: string): string => {
-  switch (difficulty) {
-    case 'Easy':
-      return 'ES';
-    case 'Normal':
-      return 'NOR';
-    case 'Hard':
-      return 'HARD';
-    case 'Expert':
-      return 'EX';
-    case 'Expert+':
-      return 'EXP';
-    default:
-      return difficulty;
-  }
-};
 
 interface MapFormProps {
   mapId: string;
@@ -33,7 +21,7 @@ interface MapFormProps {
   player: string;
   setPlayer: (player: string) => void;
   setMapFormModal: (show: boolean) => void;
-  setMapInfo: (info: any) => void;
+  setMapInfo: (info: MapInfo | null) => void;
   createAlert?: (text: string, type: 'success' | 'error' | 'alert' | 'info') => void;
 }
 
@@ -50,6 +38,7 @@ const MapForm: React.FC<MapFormProps> = ({
   setMapInfo,
   createAlert
 }) => {
+  const focusTrapRef = useFocusTrap();
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isOverlayVisible, setIsOverlayVisible] = useState(false);
   const [songName, setSongName] = useState('');
@@ -74,27 +63,19 @@ const MapForm: React.FC<MapFormProps> = ({
 
   const handleSwitch = (event: React.ChangeEvent<HTMLInputElement>) => {
     setUseSubname(event.target.checked);
-    localStorage.setItem('useSubname', `${event.target.checked}`);
   };
 
   const getMapInfo = async (event: FormEvent) => {
     event.preventDefault();
     try {
-      const response = await fetch(`https://api.beatsaver.com/maps/id/${mapId}`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
+      const data = await fetchMapData(mapId);
       setMapInfo(data);
-      localStorage.setItem('mapId', `${mapId}`);
-      localStorage.setItem('mapInfo', JSON.stringify(data));
-      notifyMapInfoUpdated();
       log.info(data);
       if (createAlert) createAlert('Map loaded successfully!', 'success');
       setMapFormModal(false);
     } catch (error) {
       log.error('Error fetching map info:', error);
-      if (createAlert) createAlert('Error loading map', 'error');
+      if (createAlert) createAlert(`Error loading map: ${getErrorMessage(error)}`, 'error');
     }
   };
 
@@ -106,27 +87,25 @@ const MapForm: React.FC<MapFormProps> = ({
 
     setIsFetching(true);
     try {
-      const response = await fetch(`https://api.beatsaver.com/maps/id/${mapId}`);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const data = await response.json();
+      const data = await fetchMapData(mapId);
       setSongName(data.metadata.songName);
       if (createAlert) createAlert("Map info loaded!", "success");
     } catch (error) {
       log.error('Error fetching map info:', error);
-      if (createAlert) createAlert("Error loading map info", "error");
+      if (createAlert) createAlert(`Error loading map info: ${getErrorMessage(error)}`, "error");
       setSongName('');
     } finally {
       setIsFetching(false);
     }
   };
 
+  useEscapeToClose(handleClose);
+
   return ReactDOM.createPortal(
     <AnimatePresence>
       {true && (
         <motion.div
-          className={`fixed top-17 left-0 right-0 bottom-13 z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
+          className={`fixed top-(--app-header-h) left-0 right-0 bottom-(--app-footer-h) z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
             } bg-neutral-900/30`}
           initial={{ opacity: 0 }}
           animate={{ opacity: isOverlayVisible ? 1 : 0 }}
@@ -139,6 +118,7 @@ const MapForm: React.FC<MapFormProps> = ({
             animate={{ x: isPanelOpen ? "0%" : "-100%" }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <motion.div
@@ -229,7 +209,6 @@ const MapForm: React.FC<MapFormProps> = ({
                         onChange={(e) => {
                           const selectedDifficulty = e.target.value;
                           setChosenDiff(selectedDifficulty);
-                          localStorage.setItem('chosenDiff', difficultyToAbbreviated(selectedDifficulty));
                         }}
                       >
                         <option value="Easy">Easy (ES)</option>

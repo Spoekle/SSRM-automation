@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaExclamationTriangle, FaTimes } from 'react-icons/fa';
+import { useEscapeToClose } from '../hooks/useEscapeToClose';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface ConfirmationModalProps {
   open: boolean;
@@ -23,6 +25,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   cancelText = 'Cancel',
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(open);
+  const focusTrapRef = useFocusTrap(isModalOpen);
 
   useEffect(() => {
     setIsModalOpen(open);
@@ -34,6 +37,8 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
       onCancel();
     }, 300);
   };
+
+  useEscapeToClose(handleClose, isModalOpen);
 
   return ReactDOM.createPortal(
     <AnimatePresence>
@@ -51,6 +56,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: -20 }}
             transition={{ type: "spring", damping: 20 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-between items-center p-5 border-b border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800">

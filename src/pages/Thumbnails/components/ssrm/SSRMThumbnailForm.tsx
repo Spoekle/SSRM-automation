@@ -3,22 +3,21 @@ import ReactDOM from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaTimes, FaImage, FaCloudUploadAlt, FaMapMarkedAlt, FaCheck, FaSync, FaSpinner } from 'react-icons/fa';
 import log from '../../../../utils/log';
-import { ipcRenderer, nativeDialog } from '../../../../utils/tauri-api';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { generateSsrmThumbnail, generateVideoThumbnail, readImageAsBase64 } from '../../../../api/commands';
 import MapInfoSection from './MapInfoSection';
 import { NativeFileUpload } from '../../../../components/forms';
-import { notifyMapInfoUpdated } from '../../../../utils/mapEvents';
 import { fetchMapData } from '../../../../api/beatsaver';
-import { storage, STORAGE_KEYS } from '../../../../utils/storage';
 import { useModal } from '../../../../hooks/useModal';
 import { handleError } from '../../../../utils/errorHandler';
-import type { StarRatings } from '../../../../types';
+import type { MapInfo, StarRatings } from '../../../../types';
+import { getErrorMessage } from '../../../../utils/errorHandler';
+import { useFocusTrap } from '../../../../hooks/useFocusTrap';
 
 interface ThumbnailFormProps {
   mapId: string;
   setMapId: (id: string) => void;
   setThumbnailFormModal: (show: string) => void;
-  setMapInfo: (info: any) => void;
+  setMapInfo: (info: MapInfo | null) => void;
   setImageSrc: (src: string) => void;
   starRatings: StarRatings;
   setStarRatings: (ratings: StarRatings) => void;
@@ -45,9 +44,11 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
   progress: setProgress,
   cancelGenerationRef,
 }) => {
+  const focusTrapRef = useFocusTrap();
   const [customBackgroundPath, setCustomBackgroundPath] = useState<string | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
   const { isPanelOpen, isOverlayVisible, handleClose: closeModal } = useModal(() => setThumbnailFormModal("none"));
 
   // Generate preview when file changes
@@ -66,16 +67,16 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
       try {
         if (isVideo) {
           log.info(`Generating preview for video: ${customBackgroundPath}`);
-          const frameData = await ipcRenderer.invoke('generate-video-thumbnail', { videoPath: customBackgroundPath }) as string;
+          const frameData = await generateVideoThumbnail(customBackgroundPath);
           setPreviewSrc(frameData);
         } else {
           log.info(`Reading image for preview: ${customBackgroundPath}`);
-          const imageData = await ipcRenderer.invoke('read-image-as-base64', { imagePath: customBackgroundPath }) as string;
+          const imageData = await readImageAsBase64(customBackgroundPath);
           setPreviewSrc(imageData);
         }
       } catch (e) {
         log.error('Failed to generate preview', e);
-        createAlert('Failed to load preview', 'error');
+        createAlert(`Failed to load preview: ${getErrorMessage(e)}`, 'error');
         setPreviewSrc(null);
       } finally {
         setIsLoading(false);
@@ -94,11 +95,11 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
       setIsLoading(true);
       try {
         log.info(`Refreshing preview for video: ${customBackgroundPath}`);
-        const frameData = await ipcRenderer.invoke('generate-video-thumbnail', { videoPath: customBackgroundPath }) as string;
+        const frameData = await generateVideoThumbnail(customBackgroundPath);
         setPreviewSrc(frameData);
       } catch (e) {
         log.error('Failed to refresh video preview', e);
-        createAlert('Failed to refresh video preview', 'error');
+        createAlert(`Failed to refresh video preview: ${getErrorMessage(e)}`, 'error');
       } finally {
         setIsLoading(false);
       }
@@ -127,8 +128,6 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
         mapData = await fetchMapData(mapId);
         // setMapInfo from hook handles localStorage and event dispatch
         setMapInfo(mapData);
-        // Manually save mapId as it's not in the mapInfo hook
-        storage.setString(STORAGE_KEYS.MAP_ID, mapId);
 
       } catch (error) {
         handleError(error, 'fetchMapData', createAlert);
@@ -153,10 +152,10 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
       setProgress('Generating thumbnail...', 70, true);
       let image;
       try {
-        image = await ipcRenderer.invoke('generate-ssrm-thumbnail', mapData, chosenDiff, currentStarRatings, backgroundImage) as string;
+        image = await generateSsrmThumbnail(mapData, chosenDiff, currentStarRatings, backgroundImage);
       } catch (error) {
         log.error('Error generating thumbnail:', error);
-        createAlert('Error generating thumbnail', 'error');
+        createAlert(`Error generating thumbnail: ${getErrorMessage(error)}`, 'error');
         setProgress("", 0, false);
         return;
       }
@@ -168,7 +167,7 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
 
     } catch (error) {
       log.error('Unhandled error in getMapInfo:', error);
-      createAlert('An unexpected error occurred', 'error');
+      createAlert(`An unexpected error occurred: ${getErrorMessage(error)}`, 'error');
       setProgress("", 0, false);
     }
   };
@@ -177,7 +176,7 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
     <AnimatePresence>
       {true && (
         <motion.div
-          className={`fixed top-17 left-0 right-0 bottom-13 z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
+          className={`fixed top-(--app-header-h) left-0 right-0 bottom-(--app-footer-h) z-40 backdrop-blur-sm flex justify-center items-center ${isOverlayVisible ? "opacity-100" : "opacity-0"
             } bg-neutral-900/30`}
           initial={{ opacity: 0 }}
           animate={{ opacity: isOverlayVisible ? 1 : 0 }}
@@ -190,6 +189,7 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
             animate={{ x: isPanelOpen ? "0%" : "-100%" }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            ref={focusTrapRef}
             onClick={(e) => e.stopPropagation()}
           >
             <motion.div
@@ -219,6 +219,7 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
 
             <div className="flex-1 overflow-auto custom-scrollbar p-6 space-y-6">
               <form onSubmit={getMapInfo} className='space-y-6'>
+
                 {/* Background Image */}
                 <div className='bg-neutral-50/50 dark:bg-neutral-800/30 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700/50 shadow-sm'>
                   <h2 className='text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-4 flex items-center gap-2'>
@@ -237,7 +238,7 @@ const SSRMThumbnailForm: React.FC<ThumbnailFormProps> = ({
                     {previewSrc && (
                       <div className="relative mt-2 aspect-video rounded-lg bg-neutral-900/5 dark:bg-black/20 border border-neutral-200 dark:border-neutral-700 flex justify-center items-center overflow-hidden group">
                         <img
-                          src={previewSrc.startsWith('data:') ? previewSrc : convertFileSrc(previewSrc)}
+                          src={previewSrc}
                           alt="Preview"
                           className="h-full w-full object-contain"
                         />

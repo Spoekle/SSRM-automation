@@ -1,10 +1,12 @@
-// Simple logger replacement for electron-log in Tauri
+// App-wide logger. info/debug are dev-only; warn/error always reach the console.
+const isDev = import.meta.env.DEV;
+const noop = () => {};
+
 const log = {
-  info: (...args: unknown[]) => console.log('[INFO]', ...args),
-  error: (...args: unknown[]) => console.error('[ERROR]', ...args),
+  info: isDev ? (...args: unknown[]) => console.log('[INFO]', ...args) : noop,
+  debug: isDev ? (...args: unknown[]) => console.debug('[DEBUG]', ...args) : noop,
   warn: (...args: unknown[]) => console.warn('[WARN]', ...args),
-  debug: (...args: unknown[]) => console.debug('[DEBUG]', ...args),
-  verbose: (...args: unknown[]) => console.log('[VERBOSE]', ...args),
+  error: (...args: unknown[]) => console.error('[ERROR]', ...args),
 };
 
 export default log;

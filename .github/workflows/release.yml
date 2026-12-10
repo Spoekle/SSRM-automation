@@ -101,12 +101,17 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}
+          # Signs the updater bundles; tauri-action then uploads latest.json to the release
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v${{ steps.version.outputs.version }}
           releaseName: 'SSRM Automation v${{ steps.version.outputs.version }}'
           releaseDraft: false
           prerelease: ${{ steps.release_type.outputs.prerelease }}
           generateReleaseNotes: true
+          # Windows builds both MSI and NSIS; the updater should use the NSIS (per-user) installer
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
   build-complete:

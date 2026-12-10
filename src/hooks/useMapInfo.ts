@@ -1,10 +1,14 @@
 /**
- * Custom hook for managing map info state with localStorage persistence
- * Consolidates the repeated pattern across Titles, Thumbnails, and MapCards pages
+ * Shared map info state with localStorage persistence.
+ *
+ * One module-level store backs every useMapInfo() caller. Previously each
+ * mounted component re-read and JSON-parsed localStorage on every update; now
+ * storage is parsed once per external change and all callers share the result.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { MapInfo } from '../types';
+import log from '../utils/log';
 
 const STORAGE_KEY = 'mapInfo';
 
@@ -15,70 +19,70 @@ export interface UseMapInfoReturn {
     isLoading: boolean;
 }
 
-export function useMapInfo(): UseMapInfoReturn {
-    const [mapInfo, setMapInfoState] = useState<MapInfo | null>(null);
-    const [isLoading, setIsLoading] = useState(true);
+function readFromStorage(): MapInfo | null {
+    try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        return stored ? (JSON.parse(stored) as MapInfo) : null;
+    } catch (error) {
+        log.error('Error loading mapInfo from localStorage:', error);
+        return null;
+    }
+}
 
-    const loadFromStorage = useCallback(() => {
-        try {
-            const storedMapInfo = localStorage.getItem(STORAGE_KEY);
-            if (storedMapInfo) {
-                setMapInfoState(JSON.parse(storedMapInfo));
-            } else {
-                setMapInfoState(null);
-            }
-        } catch (error) {
-            console.error('Error loading mapInfo from localStorage:', error);
-        } finally {
-            setIsLoading(false);
-        }
-    }, []);
+let current: MapInfo | null = readFromStorage();
+const listeners = new Set<() => void>();
 
-    // Load from localStorage on mount and listen for updates
-    useEffect(() => {
-        loadFromStorage();
+function emit() {
+    listeners.forEach((listener) => listener());
+}
 
-        const handleStorageChange = (e: StorageEvent) => {
-            if (e.key === STORAGE_KEY) {
-                loadFromStorage();
-            }
-        };
+function reload() {
+    current = readFromStorage();
+    emit();
+}
 
-        const handleCustomEvent = () => {
-            loadFromStorage();
-        };
+// Code that writes localStorage directly still dispatches 'mapinfo-updated';
+// re-read once here instead of once per mounted component.
+window.addEventListener('mapinfo-updated', reload);
+window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY || e.key === null) reload();
+});
 
-        window.addEventListener('storage', handleStorageChange);
-        window.addEventListener('mapinfo-updated', handleCustomEvent);
+function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
 
-        return () => {
-            window.removeEventListener('storage', handleStorageChange);
-            window.removeEventListener('mapinfo-updated', handleCustomEvent);
-        };
-    }, [loadFromStorage]);
+function getSnapshot() {
+    return current;
+}
 
-    // Persist to localStorage and dispatch event when mapInfo changes
-    const setMapInfo = useCallback((info: MapInfo | null) => {
-        setMapInfoState(info);
+export function setMapInfoGlobal(info: MapInfo | null) {
+    current = info;
+    try {
         if (info) {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(info));
         } else {
             localStorage.removeItem(STORAGE_KEY);
         }
-        // Dispatch event to notify other components (like GlobalLoadedMap)
-        window.dispatchEvent(new Event('mapinfo-updated'));
-    }, []);
+    } catch (error) {
+        log.error('Error saving mapInfo to localStorage:', error);
+    }
+    emit();
+}
 
-    const clearMapInfo = useCallback(() => {
-        setMapInfoState(null);
-        localStorage.removeItem(STORAGE_KEY);
-        window.dispatchEvent(new Event('mapinfo-updated'));
-    }, []);
+export function useMapInfo(): UseMapInfoReturn {
+    const mapInfo = useSyncExternalStore(subscribe, getSnapshot);
+
+    const setMapInfo = useCallback((info: MapInfo | null) => setMapInfoGlobal(info), []);
+    const clearMapInfo = useCallback(() => setMapInfoGlobal(null), []);
 
     return {
         mapInfo,
         setMapInfo,
         clearMapInfo,
-        isLoading,
+        isLoading: false,
     };
 }

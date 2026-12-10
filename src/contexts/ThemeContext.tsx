@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { storage, STORAGE_KEYS } from '../utils/storage';
+import { usePersistent } from '../utils/persistentStore';
+import { themeSetting } from '../state/appState';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -12,13 +13,7 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<ThemeMode>(() => {
-    const saved = storage.get<string>(STORAGE_KEYS.THEME) || localStorage.getItem('theme');
-    if (saved === 'dark' || saved === 'light' || saved === 'system') {
-      return saved as ThemeMode;
-    }
-    return 'system';
-  });
+  const [theme, setTheme] = usePersistent(themeSetting);
 
   const [systemIsDark, setSystemIsDark] = useState<boolean>(() => {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -43,12 +38,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       document.documentElement.classList.remove('dark');
     }
   }, [resolvedTheme]);
-
-  const setTheme = (newTheme: ThemeMode) => {
-    setThemeState(newTheme);
-    storage.set(STORAGE_KEYS.THEME, newTheme);
-    localStorage.setItem('theme', newTheme);
-  };
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme, resolvedTheme }}>

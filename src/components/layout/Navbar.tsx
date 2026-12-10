@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Link } from 'react-router-dom';
+import React from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   FaFileAlt,
   FaLayerGroup,
@@ -10,89 +10,90 @@ import {
   FaImages,
   FaStar,
 } from 'react-icons/fa';
-import { motion } from 'framer-motion';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import logo from '../../../assets/icons/icon.png';
 import DropdownMenu from '../ui/DropdownMenu';
 import NotificationDropdown from './NotificationDropdown';
 import TaskDropdown from './TaskDropdown';
+import WindowControls from './WindowControls';
+import { useCssVarHeight } from '../../hooks/useCssVarHeight';
+import { isMac, isWindows } from '../../utils/platform';
+
+const navCategories = [
+  {
+    label: 'Text',
+    icon: <FaFileAlt />,
+    activeColor: 'blue',
+    items: [
+      { path: '/titles', label: 'Titles', icon: <FaFileAlt /> },
+      { path: '/scripts', label: 'Scripts', icon: <FaScroll /> },
+    ],
+  },
+  {
+    label: 'Cards',
+    icon: <FaLayerGroup />,
+    activeColor: 'purple',
+    items: [
+      { path: '/cards/map', label: 'Map Card', icon: <FaLayerGroup /> },
+      { path: '/cards/reweight', label: 'Reweight', icon: <FaExchangeAlt /> },
+    ],
+  },
+  {
+    label: 'Thumbnails',
+    icon: <FaImage />,
+    activeColor: 'yellow',
+    items: [
+      { path: '/thumbnails/batch', label: 'Batch', icon: <FaImages /> },
+      { path: '/thumbnails/ssrm', label: 'SSRM', icon: <FaStar /> },
+    ],
+  },
+  {
+    label: 'Playlists',
+    icon: <FaList />,
+    activeColor: 'amber',
+    items: [
+      { path: '/playlists/playlist', label: 'Playlist', icon: <FaList /> },
+      { path: '/playlists/playlist-thumbnail', label: 'Thumbnail', icon: <FaImage /> },
+    ],
+  },
+];
 
 function Navbar() {
-  const navRef = useRef<HTMLDivElement>(null);
-  const isMac = typeof window !== 'undefined' && (
-    (navigator.userAgent && navigator.userAgent.toUpperCase().includes('MAC'))
-  );
+  const headerRef = useCssVarHeight<HTMLDivElement>('--app-header-h');
+  const isHome = useLocation().pathname === '/';
 
   const handleDragStart = async (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button, a, .no-drag')) {
-      return;
-    }
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, .no-drag')) return;
     try {
-      const appWindow = getCurrentWindow();
-      await appWindow.startDragging();
-    } catch (error) {
+      // Windows has no native title bar here, so double-clicking the header maximizes like one would
+      if (isWindows && e.detail === 2) await getCurrentWindow().toggleMaximize();
+      else await getCurrentWindow().startDragging();
+    } catch {
+      // Not running inside Tauri (e.g. plain browser dev); nothing to drag
     }
   };
 
-  const navCategories = [
-    {
-      label: 'Text',
-      icon: <FaFileAlt className="mr-1" />,
-      activeColor: 'blue',
-      items: [
-        { path: '/titles', label: 'Titles', icon: <FaFileAlt /> },
-        { path: '/scripts', label: 'Scripts', icon: <FaScroll /> },
-      ],
-    },
-    {
-      label: 'Cards',
-      icon: <FaLayerGroup className="mr-1" />,
-      activeColor: 'purple',
-      items: [
-        { path: '/cards/map', label: 'Map Card', icon: <FaLayerGroup /> },
-        { path: '/cards/reweight', label: 'Reweight', icon: <FaExchangeAlt /> },
-      ],
-    },
-    {
-      label: 'Thumbnails',
-      icon: <FaImage className="mr-1" />,
-      activeColor: 'yellow',
-      items: [
-        { path: '/thumbnails/batch', label: 'Batch', icon: <FaImages /> },
-        { path: '/thumbnails/ssrm', label: 'SSRM', icon: <FaStar /> },
-      ],
-    },
-    {
-      label: 'Playlists',
-      icon: <FaList className="mr-1" />,
-      activeColor: 'amber',
-      items: [
-        { path: '/playlists/playlist', label: 'Playlist', icon: <FaList /> },
-        { path: '/playlists/playlist-thumbnail', label: 'Thumbnail', icon: <FaImage /> },
-      ],
-    },
-  ];
-
   return (
     <div
+      ref={headerRef}
       role="presentation"
       onMouseDown={handleDragStart}
-      className="glass-subtle items-center justify-center text-neutral-950 dark:text-neutral-200 shadow-md select-none cursor-default relative z-50"
+      className="glass-subtle text-neutral-950 dark:text-neutral-200 shadow-md select-none cursor-default relative z-50"
     >
-      <div className="relative mx-4 my-2 flex text-center">
-        <div className="flex text-center items-center text-lg">
-          <motion.div
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className="flex items-center"
-          >
-            <Link to="/" className={`flex cursor-pointer ${isMac ? 'items-end' : 'items-center'}`}>
-              <img
-                src={logo}
-                className={`mr-2 ${isMac ? 'h-8 mr-6' : 'h-10'}`}
-              />
-
-              <div>
+      {/* Three columns: the nav stays centred while there's room and moves aside instead of overlapping
+          the logo or the buttons when the window is narrow. macOS draws its traffic lights top-left. */}
+      <div
+        className={`grid grid-cols-[1fr_auto_1fr] items-center gap-3 my-2 ${isMac ? 'ml-20' : 'ml-3'} ${isWindows ? 'mr-2' : 'mr-4'}`}
+      >
+        <Link
+          to="/"
+          aria-current={isHome ? 'page' : undefined}
+          className={`justify-self-start flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors ${
+            isHome ? 'bg-neutral-200/80 dark:bg-neutral-800/80' : 'hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50'
+          }`}
+        >
+          <img src={logo} alt="" className="h-8" />
+          <div>
                 <h1 className="ml-1 text-lg text-left font-bold items-center">
                   SSRM
                 </h1>
@@ -103,30 +104,21 @@ function Navbar() {
                   by Spoekle
                 </p>
               </div>
-            </Link>
-          </motion.div>
-        </div>
-        <div className="absolute left-1/2 -translate-x-1/2 flex text-center items-center">
-          <div
-            className="text-center items-center text-md relative"
-            ref={navRef}
-          >
-            <div className="z-20 flex space-x-1 bg-neutral-200/80 dark:bg-neutral-800/80 backdrop-blur-sm rounded-full px-2 py-1 shadow-inner border border-neutral-300/50 dark:border-neutral-700/50">
-              {navCategories.map((category) => (
-                <DropdownMenu
-                  key={category.label}
-                  label={category.label}
-                  icon={category.icon}
-                  items={category.items}
-                  activeColor={category.activeColor}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="absolute right-0 -bottom-2 flex space-x-2 text-center items-center bg-neutral-200/80 dark:bg-neutral-800/80 backdrop-blur-sm rounded-t-lg px-1 py-0.5 shadow-inner border border-neutral-300/50 dark:border-neutral-700/50">
+        </Link>
+
+        <nav
+          aria-label="Generators"
+          className="flex gap-1 bg-neutral-200/80 dark:bg-neutral-800/80 backdrop-blur-sm rounded-full px-2 py-1 shadow-inner border border-neutral-300/50 dark:border-neutral-700/50"
+        >
+          {navCategories.map((category) => (
+            <DropdownMenu key={category.label} {...category} />
+          ))}
+        </nav>
+
+        <div className="justify-self-end flex items-center gap-1">
           <TaskDropdown />
           <NotificationDropdown />
+          {isWindows && <WindowControls />}
         </div>
       </div>
     </div>

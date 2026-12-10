@@ -1,20 +1,12 @@
 /**
- * Custom hook for managing star ratings state with localStorage persistence
- * Used by MapCards, Thumbnails, and related forms
+ * Star ratings shared across pages and persisted to localStorage.
+ * Every caller using the same storage key sees the same ratings.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback } from 'react';
 import type { StarRatings } from '../types';
-
-const STORAGE_KEY = 'starRatings';
-
-const DEFAULT_RATINGS: StarRatings = {
-    ES: '',
-    NOR: '',
-    HARD: '',
-    EX: '',
-    EXP: '',
-};
+import { codecs, persistent, usePersistent } from '../utils/persistentStore';
+import { EMPTY_STAR_RATINGS } from '../state/appState';
 
 export interface UseStarRatingsReturn {
     starRatings: StarRatings;
@@ -26,56 +18,23 @@ export interface UseStarRatingsReturn {
 }
 
 export function useStarRatings(
-    initialRatings?: StarRatings,
-    storageKey: string = STORAGE_KEY
+    initialRatings: StarRatings = EMPTY_STAR_RATINGS,
+    storageKey: string = 'starRatings'
 ): UseStarRatingsReturn {
-    const [starRatings, setStarRatingsState] = useState<StarRatings>(initialRatings ?? DEFAULT_RATINGS);
-    const [isLoading, setIsLoading] = useState(true);
+    const store = persistent(storageKey, codecs.json<StarRatings>(), initialRatings);
+    const [starRatings, setStarRatings] = usePersistent(store);
 
-    // Load from localStorage on mount
-    useEffect(() => {
-        try {
-            const storedRatings = localStorage.getItem(storageKey);
-            if (storedRatings) {
-                setStarRatingsState(JSON.parse(storedRatings));
-            }
-        } catch (error) {
-            console.error(`Error loading starRatings from localStorage (${storageKey}):`, error);
-        } finally {
-            setIsLoading(false);
-        }
-    }, [storageKey]);
-
-    // Persist to localStorage when ratings change
-    const setStarRatings = useCallback((ratings: StarRatings) => {
-        setStarRatingsState(ratings);
-        localStorage.setItem(storageKey, JSON.stringify(ratings));
-    }, [storageKey]);
-
-    const updateRating = useCallback((difficulty: keyof StarRatings, value: string) => {
-        setStarRatingsState(prev => {
-            const newRatings = {
-                ...prev,
-                [difficulty]: value,
-            };
-            localStorage.setItem(storageKey, JSON.stringify(newRatings));
-            return newRatings;
-        });
-    }, [storageKey]);
-
-    const resetRatings = useCallback(() => {
-        setStarRatingsState(DEFAULT_RATINGS);
-        localStorage.removeItem(storageKey);
-    }, [storageKey]);
-
-    const hasAnyRating = Object.values(starRatings).some(value => value !== '');
+    const updateRating = useCallback(
+        (difficulty: keyof StarRatings, value: string) => store.set({ ...store.get(), [difficulty]: value }),
+        [store]
+    );
 
     return {
         starRatings,
         setStarRatings,
         updateRating,
-        resetRatings,
-        hasAnyRating,
-        isLoading,
+        resetRatings: store.reset,
+        hasAnyRating: Object.values(starRatings).some((value) => value !== ''),
+        isLoading: false,
     };
 }

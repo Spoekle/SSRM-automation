@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
+import { motion, LayoutGroup } from 'framer-motion';
 import { FaChevronUp, FaChevronDown, FaMusic, FaClock, FaPlay, FaPause, FaExternalLinkAlt, FaTimes } from 'react-icons/fa';
 import { useMapInfo } from '../hooks';
 import { useConfirmationModal } from '../contexts/ConfirmationModalContext';
+import { clearLoadedMap } from '../state/appState';
+import log from '../utils/log';
 
 const GlobalLoadedMap: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
-  const { mapInfo, clearMapInfo } = useMapInfo();
+  const { mapInfo } = useMapInfo();
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const [isHovering, setIsHovering] = useState(false);
@@ -86,7 +88,7 @@ const GlobalLoadedMap: React.FC = () => {
         setAudioPlaying(true);
         startProgressTracking();
       }).catch((error) => {
-        console.error('Failed to play audio:', error);
+        log.error('Failed to play audio:', error);
       });
     }
   };
@@ -106,10 +108,7 @@ const GlobalLoadedMap: React.FC = () => {
         if (audioRef.current) {
           audioRef.current.pause();
         }
-        clearMapInfo();
-        localStorage.removeItem("mapId");
-        localStorage.removeItem("starRatings");
-        localStorage.removeItem("oldStarRatings");
+        clearLoadedMap();
       }
     });
   };
@@ -137,7 +136,7 @@ const GlobalLoadedMap: React.FC = () => {
   return (
     <LayoutGroup>
       <motion.div
-        className="fixed bottom-4 left-4 z-60 select-none"
+        className="fixed bottom-4 left-4 z-30 select-none"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, type: "spring" }}
@@ -147,7 +146,7 @@ const GlobalLoadedMap: React.FC = () => {
           layout
           className={`relative overflow-hidden ${isCollapsed
               ? ''
-              : 'bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md rounded-xl shadow-xl border border-neutral-200/50 dark:border-neutral-700/50 w-[290px]'
+              : 'bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md rounded-xl shadow-xl border border-neutral-200/50 dark:border-neutral-700/50 w-72.5'
             }`}
           transition={{ type: "spring", stiffness: 400, damping: 30 }}
         >

@@ -4,7 +4,6 @@ import { FaDownload, FaStar, FaSync } from 'react-icons/fa';
 import { motion } from 'framer-motion';
 import { getStarRating } from '../../../../api/scoresaber';
 import { fetchMapData } from '../../../../api/beatsaver';
-import { storage, STORAGE_KEYS } from '../../../../utils/storage';
 import type { StarRatings } from '../../../../types';
 
 
@@ -103,7 +102,6 @@ const MapInfoSection: React.FC<MapInfoSectionProps> = ({
             className="w-full px-3 py-1.5 text-sm border bg-white dark:bg-neutral-900 border-neutral-300 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500/50 dark:text-white transition-shadow"
             onChange={(e) => {
               setChosenDiff(e.target.value);
-              storage.setString(STORAGE_KEYS.CHOSEN_DIFF, e.target.value);
             }}
             value={chosenDiff}
           >

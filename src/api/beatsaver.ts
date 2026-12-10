@@ -38,7 +38,11 @@ class HttpError extends Error {
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    throw new HttpError(response.status, `HTTP error! status: ${response.status}`);
+    const message =
+      response.status === 404 ? 'Map not found on BeatSaver'
+      : response.status === 429 ? 'BeatSaver rate limit hit, try again in a moment'
+      : `BeatSaver returned HTTP ${response.status}`;
+    throw new HttpError(response.status, message);
   }
   return response.json() as Promise<T>;
 }
@@ -66,27 +70,5 @@ export async function fetchMapDataByHash(hash: string): Promise<MapInfo> {
   } catch (error) {
     log.error(`Error fetching map data for hash ${hash}:`, error);
     throw error;
-  }
-}
-
-/**
- * Fetch map data by hash with retry logic for rate limiting
- */
-export async function fetchMapDataByHashWithRetry(hash: string, maxRetries = 3): Promise<MapInfo> {
-  let retries = 0;
-
-  while (true) {
-    try {
-      const response = await fetch(`${BEATSAVER_API}/maps/hash/${hash}`);
-      return await handleResponse<MapInfo>(response);
-    } catch (error: any) {
-      if (error.response && error.response.status === 429 && retries < maxRetries) {
-        retries++;
-        log.warn(`Rate limited, retrying in 2s... (attempt ${retries}/${maxRetries})`);
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-      } else {
-        throw error;
-      }
-    }
   }
 }
