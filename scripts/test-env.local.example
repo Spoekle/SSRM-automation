@@ -1,0 +1,12 @@
+# Copy to scripts/test-env.local (gitignored) and fill in.
+
+# Name of the Windows VM in UTM. Lets the script start/resume the VM and look up its IP.
+SSRM_UTM_VM="Windows 11"
+# Your Windows user name in the VM (used with the IP UTM reports).
+SSRM_WIN_USER="you"
+
+# Or skip the lookup and give the SSH target directly:
+# SSRM_WIN_HOST="you@192.168.64.5"
+
+# SSH key for the VM, if your normal key has a passphrase (the script can't type it).
+# SSRM_SSH_KEY="~/.ssh/ssrm_vm_ed25519"
