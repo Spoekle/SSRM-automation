@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { ParsedQualifiedData, ParsedReweightData } from '../../../types';
 import { useQualifiedScript } from './useQualifiedScript';
 import { useReweightScript } from './useReweightScript';
+import { useShortsScript } from './useShortsScript';
 
 export const useCombinedScript = (
   qualifiedMaps: ParsedQualifiedData[],
@@ -10,6 +11,7 @@ export const useCombinedScript = (
 ) => {
   const qualifiedResult = useQualifiedScript(qualifiedMaps, month);
   const reweightResult = useReweightScript(reweightMaps, month);
+  const shortsResult = useShortsScript(qualifiedMaps, reweightMaps, month);
 
   const fullScript = useMemo(() => {
     const hasQualified = qualifiedResult.sortedQualifiedMaps.length > 0;
@@ -47,6 +49,7 @@ export const useCombinedScript = (
   return {
     qualifiedResult,
     reweightResult,
+    shortsResult,
     fullScript
   };
 };
