@@ -10,7 +10,10 @@ pub mod utils;
 
 // Re-export main types and functions for convenience
 pub use batch_thumbnail::generate_batch_thumbnail;
-pub use card::{generate_card, MapInfo, StarRating};
+pub use card::{generate_card, generate_card_png, MapInfo, StarRating};
 pub use playlist_thumbnail::generate_playlist_thumbnail;
-pub use reweight_card::{generate_reweight_card, NewStarRatings, OldStarRatings, ReweightMapInfo};
+pub use reweight_card::{
+    generate_reweight_card, generate_reweight_card_png, NewStarRatings, OldStarRatings,
+    ReweightMapInfo,
+};
 pub use ssrm_thumbnail::{generate_ssrm_thumbnail, SsrmMapInfo, SsrmStarRating};

@@ -2,8 +2,8 @@
 // Creates video thumbnails with map info, cover art, and difficulty display
 
 use crate::image_gen::utils::*;
-use skia_safe::{image_filters, Color, FontStyle, Paint, RRect, Rect, TileMode};
 use skia_safe::gradient_shader;
+use skia_safe::{image_filters, Color, FontStyle, Paint, RRect, Rect, TileMode};
 
 /// Star rating data
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -102,14 +102,17 @@ pub async fn generate_ssrm_thumbnail(
     // Fetch cover and background images
     let cover_url = map_data
         .versions
-        .get(0)
+        .first()
         .map(|v| v.cover_url.as_str())
         .ok_or_else(|| "No cover URL available".to_string())?;
 
-    let cover_bytes = fetch_image_bytes(cover_url).await?;
-    let background_bytes = fetch_image_bytes(background_url)
-        .await
-        .unwrap_or_else(|_| cover_bytes.clone());
+    // Fetch cover and background concurrently
+    let (cover_result, background_result) = tokio::join!(
+        fetch_image_bytes(cover_url),
+        fetch_image_bytes(background_url)
+    );
+    let cover_bytes = cover_result?;
+    let background_bytes = background_result.unwrap_or_else(|_| cover_bytes.clone());
 
     // Get rating for chosen difficulty
     let rating = match chosen_diff {
@@ -121,13 +124,19 @@ pub async fn generate_ssrm_thumbnail(
         _ => None,
     };
 
-    render_ssrm_thumbnail(
-        &cover_bytes,
-        &background_bytes,
-        map_data,
-        chosen_diff,
-        rating.as_deref(),
-    )
+    // Render on the blocking pool so the async runtime stays responsive
+    let map_data = map_data.clone();
+    let chosen_diff = chosen_diff.to_string();
+    run_blocking(move || {
+        render_ssrm_thumbnail(
+            &cover_bytes,
+            &background_bytes,
+            &map_data,
+            &chosen_diff,
+            rating.as_deref(),
+        )
+    })
+    .await
 }
 
 /// Synchronous rendering
@@ -152,8 +161,8 @@ fn render_ssrm_thumbnail(
         // Draw gradient background
         let mut gradient_paint = Paint::default();
         let colors = [
-            Color::from_rgb(15, 8, 208),   // Dark blue/black
-            Color::from_rgb(155, 11, 57),  // Dark red
+            Color::from_rgb(15, 8, 208),  // Dark blue/black
+            Color::from_rgb(155, 11, 57), // Dark red
         ];
         let shader = gradient_shader::linear(
             ((0.0, 0.0), (width as f32, height as f32)),

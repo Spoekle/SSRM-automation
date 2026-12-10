@@ -3,5 +3,5 @@
  * Centralized access to all API functions
  */
 
-export { fetchMapData, fetchMapDataByHash, fetchMapDataByHashWithRetry, type MapInfo } from './beatsaver';
+export { fetchMapData, fetchMapDataByHash, type MapInfo } from './beatsaver';
 export { getStarRating, getStarRatingForDifficulty } from './scoresaber';

@@ -103,18 +103,42 @@ pub async fn generate_reweight_card(
     new_star_ratings: &NewStarRatings,
     chosen_diff: &str,
 ) -> Result<String, String> {
+    let png = generate_reweight_card_png(map_data, old_star_ratings, new_star_ratings, chosen_diff)
+        .await?;
+    Ok(png_to_data_url(&png))
+}
+
+/// Generate a reweight card as raw PNG bytes
+pub async fn generate_reweight_card_png(
+    map_data: &ReweightMapInfo,
+    old_star_ratings: &OldStarRatings,
+    new_star_ratings: &NewStarRatings,
+    chosen_diff: &str,
+) -> Result<Vec<u8>, String> {
     let cover_url = map_data
         .versions
-        .get(0)
+        .first()
         .map(|v| v.cover_url.as_str())
         .ok_or_else(|| "No cover URL available".to_string())?;
 
     let cover_bytes = fetch_image_bytes(cover_url).await?;
 
-    let old_rating = get_rating(old_star_ratings, chosen_diff);
-    let new_rating = get_new_rating(new_star_ratings, chosen_diff);
+    let old_rating = get_rating(old_star_ratings, chosen_diff).cloned();
+    let new_rating = get_new_rating(new_star_ratings, chosen_diff).cloned();
 
-    render_reweight_card(&cover_bytes, map_data, old_rating, new_rating, chosen_diff)
+    // Render on the blocking pool so the async runtime stays responsive
+    let map_data = map_data.clone();
+    let chosen_diff = chosen_diff.to_string();
+    run_blocking(move || {
+        render_reweight_card(
+            &cover_bytes,
+            &map_data,
+            old_rating.as_ref(),
+            new_rating.as_ref(),
+            &chosen_diff,
+        )
+    })
+    .await
 }
 
 /// Synchronous rendering
@@ -124,7 +148,7 @@ fn render_reweight_card(
     old_rating: Option<&String>,
     new_rating: Option<&String>,
     chosen_diff: &str,
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     let width = 600;
     let height = 270;
 
@@ -310,5 +334,5 @@ fn render_reweight_card(
         }
     }
 
-    surface_to_data_url(&mut surface)
+    surface_to_png(&mut surface)
 }

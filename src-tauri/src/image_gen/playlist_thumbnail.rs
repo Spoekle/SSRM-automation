@@ -36,8 +36,9 @@ pub async fn generate_playlist_thumbnail(
     // Fetch image bytes asynchronously
     let bytes = fetch_image_bytes(background_url).await?;
 
-    // Do all rendering synchronously
-    render_playlist_thumbnail(&bytes, month)
+    // Render on the blocking pool so the async runtime stays responsive
+    let month = month.to_string();
+    run_blocking(move || render_playlist_thumbnail(&bytes, &month)).await
 }
 
 /// Synchronous rendering for playlist thumbnail

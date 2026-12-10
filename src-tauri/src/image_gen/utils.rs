@@ -3,11 +3,50 @@
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use skia_safe::{
-    images, surfaces, Color, Color4f, EncodedImageFormat, Font, FontMgr, FontStyle, Image, Paint,
-    Surface,
+    images, png_encoder, surfaces, textlayout::FontCollection, Color, Color4f, Font, FontMgr,
+    FontStyle, Image, Paint, Surface, Typeface,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::time::Duration;
 
-/// Surface/canvas utilities
+// Per-thread caches. Rendering runs on the blocking thread pool, whose threads are
+// reused, so fonts, icons and the logo are decoded once per thread instead of on
+// every draw call. thread_local avoids relying on Skia types being Send/Sync.
+thread_local! {
+    static FONT_MGR: FontMgr = FontMgr::new();
+    static TYPEFACES: RefCell<HashMap<usize, Option<Typeface>>> = RefCell::new(HashMap::new());
+    static FONT_COLLECTIONS: RefCell<HashMap<FontWeight, FontCollection>> = RefCell::new(HashMap::new());
+    static SVG_ICONS: RefCell<HashMap<(usize, u32), Option<Image>>> = RefCell::new(HashMap::new());
+    static LOGO: RefCell<Option<Image>> = const { RefCell::new(None) };
+}
+
+/// Shared HTTP client (connection pooling + timeouts) for every outgoing request.
+pub fn http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .user_agent(concat!("SSRM-Automation/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("failed to build HTTP client")
+    })
+}
+
+/// Run CPU-heavy / blocking work off the async runtime threads.
+pub async fn run_blocking<T, F>(f: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("Background task failed: {}", e))?
+}
+
+// Surface/canvas utilities
 
 /// Create a new raster surface
 pub fn create_surface(width: i32, height: i32) -> Result<Surface, String> {
@@ -15,21 +54,33 @@ pub fn create_surface(width: i32, height: i32) -> Result<Surface, String> {
         .ok_or_else(|| "Failed to create surface".to_string())
 }
 
-/// Encode a surface to a PNG data URL
-pub fn surface_to_data_url(surface: &mut Surface) -> Result<String, String> {
+/// Encode a surface to PNG bytes.
+/// zlib level 4 is noticeably faster than the default 6 for 1080p output with a
+/// small size cost.
+pub fn surface_to_png(surface: &mut Surface) -> Result<Vec<u8>, String> {
     let image = surface.image_snapshot();
-    let data = image
-        .encode(None, EncodedImageFormat::PNG, None)
+    let mut options = png_encoder::Options::default();
+    options.z_lib_level = 4;
+    let data = png_encoder::encode_image(None, &image, &options)
         .ok_or_else(|| "Failed to encode image to PNG".to_string())?;
-    let base64_encoded = BASE64.encode(data.as_bytes());
-    Ok(format!("data:image/png;base64,{}", base64_encoded))
+    Ok(data.as_bytes().to_vec())
 }
 
-/// Font loading utilities
-/// Uses embedded fonts with proper weight and style matching
+/// Encode PNG bytes as a data URL
+pub fn png_to_data_url(png: &[u8]) -> String {
+    format!("data:image/png;base64,{}", BASE64.encode(png))
+}
+
+/// Encode a surface to a PNG data URL
+pub fn surface_to_data_url(surface: &mut Surface) -> Result<String, String> {
+    Ok(png_to_data_url(&surface_to_png(surface)?))
+}
+
+// Font loading utilities
+// Uses embedded fonts with proper weight and style matching
 
 /// Font weight presets for easy font loading
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontWeight {
     Thin,     // 100
     Light,    // 300
@@ -82,10 +133,65 @@ const HEEBO_SEMIBOLD: &[u8] = include_bytes!("../../fonts/Heebo/Heebo-SemiBold.t
 const HEEBO_BOLD: &[u8] = include_bytes!("../../fonts/Heebo/Heebo-Bold.ttf");
 const HEEBO_BLACK: &[u8] = include_bytes!("../../fonts/Heebo/Heebo-Black.ttf");
 
-/// Load embedded font from bytes
-fn load_embedded_typeface(font_data: &[u8]) -> Option<skia_safe::Typeface> {
-    let data = skia_safe::Data::new_copy(font_data);
-    FontMgr::new().new_from_data(&data, None)
+/// Fonts offered for system install (file name, bytes). These are the same bytes the
+/// renderer uses, so the fonts no longer need to be bundled a second time as resources.
+pub fn installable_fonts() -> [(&'static str, &'static [u8]); 13] {
+    [
+        ("TorusPro-Thin.ttf", TORUS_THIN),
+        ("TorusPro-Light.ttf", TORUS_LIGHT),
+        ("TorusPro-Regular.ttf", TORUS_REGULAR),
+        ("TorusPro-SemiBold.ttf", TORUS_SEMIBOLD),
+        ("TorusPro-Bold.ttf", TORUS_BOLD),
+        ("TorusPro-Heavy.ttf", TORUS_HEAVY),
+        ("TorusPro-Italic.ttf", TORUS_ITALIC),
+        ("TorusPro-ThinItalic.ttf", TORUS_THIN_ITALIC),
+        ("TorusPro-LightItalic.ttf", TORUS_LIGHT_ITALIC),
+        ("TorusPro-SemiBoldItalic.ttf", TORUS_SEMIBOLD_ITALIC),
+        ("TorusPro-BoldItalic.ttf", TORUS_BOLD_ITALIC),
+        ("TorusPro-HeavyItalic.ttf", TORUS_HEAVY_ITALIC),
+        ("Aller_It.ttf", ALLER_ITALIC),
+    ]
+}
+
+/// Load embedded font from bytes (cached per thread, keyed by the static slice address)
+fn load_embedded_typeface(font_data: &'static [u8]) -> Option<Typeface> {
+    let key = font_data.as_ptr() as usize;
+    TYPEFACES.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let data = skia_safe::Data::new_copy(font_data);
+                FONT_MGR.with(|mgr| mgr.new_from_data(&data, None))
+            })
+            .clone()
+    })
+}
+
+/// Font collection with the embedded Torus Pro / Heebo faces for a weight,
+/// plus system fallback. Cached per thread and weight.
+fn font_collection_for(font_weight: FontWeight) -> FontCollection {
+    use skia_safe::textlayout::TypefaceFontProvider;
+
+    FONT_COLLECTIONS.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(font_weight)
+            .or_insert_with(|| {
+                let mut font_provider = TypefaceFontProvider::new();
+                if let Some(tf) = get_torus_typeface(font_weight, false) {
+                    font_provider.register_typeface(tf, Some("Torus Pro"));
+                }
+                if let Some(tf) = get_heebo_typeface(font_weight) {
+                    font_provider.register_typeface(tf, Some("Heebo"));
+                }
+                let mut font_collection = FontCollection::new();
+                font_collection.set_asset_font_manager(Some(font_provider.into()));
+                font_collection.set_default_font_manager(FONT_MGR.with(|mgr| mgr.clone()), None);
+                font_collection
+            })
+            .clone()
+    })
 }
 
 /// Get the correct embedded font for Torus Pro based on weight and italic
@@ -154,7 +260,7 @@ pub fn load_custom_font(family_name: &str, size: f32, weight: FontWeight, italic
     }
 
     // Fallback to system fonts
-    let font_mgr = FontMgr::new();
+    let font_mgr = FONT_MGR.with(|mgr| mgr.clone());
     let slant = if italic {
         Slant::Italic
     } else {
@@ -204,7 +310,7 @@ pub fn load_font_with_weight(family_name: &str, size: f32, weight_value: i32) ->
     load_custom_font(family_name, size, weight, false)
 }
 
-/// Image loading utilities
+// Image loading utilities
 
 /// Fetch image bytes from URL (async)
 pub async fn fetch_image_bytes(url: &str) -> Result<Vec<u8>, String> {
@@ -217,18 +323,23 @@ pub async fn fetch_image_bytes(url: &str) -> Result<Vec<u8>, String> {
         BASE64
             .decode(parts[1])
             .map_err(|e| format!("Failed to decode base64: {}", e))
-    } else if url.starts_with("http") || url.starts_with("https") {
-        let response = reqwest::get(url)
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        let response = http_client()
+            .get(url)
+            .send()
             .await
             .map_err(|e| format!("Failed to fetch image: {}", e))?;
+        if !response.status().is_success() {
+            return Err(format!("Failed to fetch image: HTTP {}", response.status()));
+        }
         let bytes = response
             .bytes()
             .await
             .map_err(|e| format!("Failed to read image bytes: {}", e))?;
         Ok(bytes.to_vec())
     } else {
-        // Treat as local file path
-        std::fs::read(url).map_err(|e| format!("Failed to read local file: {}", e))
+        // Local image picked by the user
+        crate::read_local_image(url).await
     }
 }
 
@@ -266,12 +377,20 @@ pub fn decode_image(bytes: &[u8]) -> Result<Image, String> {
 /// Embedded SSRM logo as PNG bytes (compile-time embedded)
 static SSRM_LOGO_PNG: &[u8] = include_bytes!("../../../assets/thumbnails/SSRB_Logo.png");
 
-/// Load the embedded SSRM logo
+/// Load the embedded SSRM logo (decoded once per thread)
 pub fn load_logo() -> Result<Image, String> {
-    decode_image(SSRM_LOGO_PNG)
+    LOGO.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(img) = cache.as_ref() {
+            return Ok(img.clone());
+        }
+        let img = decode_image(SSRM_LOGO_PNG)?;
+        *cache = Some(img.clone());
+        Ok(img)
+    })
 }
 
-/// Format utilities
+// Format utilities
 
 /// Format duration from seconds to MM:SS
 pub fn format_duration(seconds: i32) -> String {
@@ -280,7 +399,7 @@ pub fn format_duration(seconds: i32) -> String {
     format!("{}:{:02}", mins, secs)
 }
 
-/// Drawing utilities
+// Drawing utilities
 
 /// Draw text with shadow effect
 pub fn draw_text_with_shadow(
@@ -313,6 +432,7 @@ pub fn draw_text_with_shadow(
 
 /// Uses Skia's Paragraph API which supports font fallback
 /// If max_width is provided, text will be truncated with ellipsis if it exceeds the width
+#[allow(clippy::too_many_arguments)]
 pub fn draw_text_with_fallback(
     canvas: &skia_safe::Canvas,
     text: &str,
@@ -324,47 +444,11 @@ pub fn draw_text_with_fallback(
     color: Color,
     max_width: Option<f32>,
 ) {
-    use skia_safe::textlayout::{
-        FontCollection, ParagraphBuilder, ParagraphStyle, TextStyle, TextAlign,
-        TypefaceFontProvider,
-    };
     use skia_safe::font_style::{Slant, Weight, Width};
+    use skia_safe::textlayout::{ParagraphBuilder, ParagraphStyle, TextAlign, TextStyle};
 
-    // Create font provider with our embedded fonts
-    let mut font_provider = TypefaceFontProvider::new();
-
-    // Register Torus Pro fonts based on weight
-    let torus_typeface = match font_weight {
-        FontWeight::Thin => load_embedded_typeface(TORUS_THIN),
-        FontWeight::Light => load_embedded_typeface(TORUS_LIGHT),
-        FontWeight::Regular => load_embedded_typeface(TORUS_REGULAR),
-        FontWeight::Medium => load_embedded_typeface(TORUS_REGULAR), // No medium, fall back
-        FontWeight::SemiBold => load_embedded_typeface(TORUS_SEMIBOLD),
-        FontWeight::Bold => load_embedded_typeface(TORUS_BOLD),
-        FontWeight::Heavy => load_embedded_typeface(TORUS_HEAVY),
-    };
-    if let Some(tf) = torus_typeface {
-        font_provider.register_typeface(tf, Some("Torus Pro"));
-    }
-
-    // Register Heebo fonts based on weight
-    let heebo_typeface = match font_weight {
-        FontWeight::Thin => load_embedded_typeface(HEEBO_THIN),
-        FontWeight::Light => load_embedded_typeface(HEEBO_LIGHT),
-        FontWeight::Regular => load_embedded_typeface(HEEBO_REGULAR),
-        FontWeight::Medium => load_embedded_typeface(HEEBO_MEDIUM),
-        FontWeight::SemiBold => load_embedded_typeface(HEEBO_SEMIBOLD),
-        FontWeight::Bold => load_embedded_typeface(HEEBO_BOLD),
-        FontWeight::Heavy => load_embedded_typeface(HEEBO_BLACK),
-    };
-    if let Some(tf) = heebo_typeface {
-        font_provider.register_typeface(tf, Some("Heebo"));
-    }
-
-    // Create font collection with our custom fonts and system fallback
-    let mut font_collection = FontCollection::new();
-    font_collection.set_asset_font_manager(Some(font_provider.into()));
-    font_collection.set_default_font_manager(FontMgr::new(), None);
+    // Embedded fonts + system fallback, built once per thread and weight
+    let font_collection = font_collection_for(font_weight);
 
     // Build paragraph style
     let mut para_style = ParagraphStyle::new();
@@ -444,7 +528,7 @@ pub fn calculate_crop_dimensions(width: i32, height: i32) -> CropDimensions {
     }
 }
 
-/// SVG icon rendering
+// SVG icon rendering
 
 /// Embedded SVG string for key icon
 const SVG_KEY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>"#;
@@ -483,9 +567,23 @@ pub fn render_svg_to_image(svg_data: &str, size: u32) -> Option<Image> {
     images::raster_from_data(&info, skia_safe::Data::new_copy(data), size as usize * 4)
 }
 
-/// Draw an SVG icon at the specified position
-pub fn draw_svg_icon(canvas: &skia_safe::Canvas, svg_data: &str, x: f32, y: f32, size: f32) {
-    if let Some(img) = render_svg_to_image(svg_data, size as u32) {
+/// Draw an SVG icon at the specified position (rasterized once per thread and size)
+pub fn draw_svg_icon(
+    canvas: &skia_safe::Canvas,
+    svg_data: &'static str,
+    x: f32,
+    y: f32,
+    size: f32,
+) {
+    let key = (svg_data.as_ptr() as usize, size as u32);
+    let img = SVG_ICONS.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| render_svg_to_image(svg_data, size as u32))
+            .clone()
+    });
+    if let Some(img) = img {
         canvas.draw_image(&img, (x, y), None);
     }
 }

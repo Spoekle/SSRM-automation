@@ -38,7 +38,7 @@ pub struct MapMetadata {
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct MapVersion {
     #[serde(rename = "coverURL")]
-    pub cover_url: String
+    pub cover_url: String,
 }
 
 /// Map info for cards
@@ -49,23 +49,35 @@ pub struct MapInfo {
     pub versions: Vec<MapVersion>,
 }
 
-/// Generate a map card
+/// Generate a map card as a PNG data URL
 pub async fn generate_card(
     map_data: &MapInfo,
     star_ratings: &StarRating,
     use_background: bool,
 ) -> Result<String, String> {
+    let png = generate_card_png(map_data, star_ratings, use_background).await?;
+    Ok(png_to_data_url(&png))
+}
+
+/// Generate a map card as raw PNG bytes
+pub async fn generate_card_png(
+    map_data: &MapInfo,
+    star_ratings: &StarRating,
+    use_background: bool,
+) -> Result<Vec<u8>, String> {
     let cover_url = map_data
         .versions
-        .get(0)
+        .first()
         .map(|v| v.cover_url.as_str())
         .ok_or_else(|| "No cover URL available".to_string())?;
 
     // Fetch image bytes asynchronously
     let bytes = fetch_image_bytes(cover_url).await?;
 
-    // Do all rendering synchronously
-    render_card(&bytes, map_data, star_ratings, use_background)
+    // Render on the blocking pool so the async runtime stays responsive
+    let map_data = map_data.clone();
+    let star_ratings = star_ratings.clone();
+    run_blocking(move || render_card(&bytes, &map_data, &star_ratings, use_background)).await
 }
 
 /// Synchronous rendering for card
@@ -74,7 +86,7 @@ fn render_card(
     map_data: &MapInfo,
     star_ratings: &StarRating,
     use_background: bool,
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     let width = 900;
     let height = 300;
 
@@ -291,5 +303,5 @@ fn render_card(
         }
     }
 
-    surface_to_data_url(&mut surface)
+    surface_to_png(&mut surface)
 }
